@@ -109,7 +109,7 @@ on the first statement. Creates nothing, changes no data, idempotent.
 
 ---
 
-## Step 4 — tenant migrations 010–016
+## Step 4 — tenant migrations 010–018
 
 ```bash
 npx ts-node -r tsconfig-paths/register \
@@ -130,6 +130,8 @@ What runs:
 | 014 CreateMissingHrTables | The other seven HR tables, `IF NOT EXISTS` | none |
 | 015 RestoreTenantUsers | Creates `users` and fills it from master under the same ids. On a tenant with its original `users` table: drops foreign keys into it and **re-keys `users`, `user_roles`, `user_sessions` to master ids** | **high** on an original `users` table, otherwise low |
 | 016 AddSalesOrderCustomerPoNumber | Adds `sales_orders.customer_po_number`; a no-op once startup has added it | none |
+| 017 LinkEmployeesToUsers | Links each employee to their login, creates an employee record for every login without one, adds the one-employee-per-login keys. Startup runs it on every tenant | low |
+| 018 BaseCurrencyToBdt | Once per tenant: every `currency` code uppercased, every INR relabelled BDT (amounts unchanged), INR column defaults repointed at BDT. Startup runs it; later runs do nothing | medium: rewrites currency codes, once |
 
 Run one at a time if you prefer; the runner applies them in order and records
 each on success.

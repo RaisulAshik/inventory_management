@@ -8,6 +8,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { CurrencyCode } from '@common/decorators/currency-code.decorator';
 
 export class CreateSupplierProductDto {
   @ApiProperty({ format: 'uuid' })
@@ -48,7 +49,8 @@ export class CreateSupplierProductDto {
   @Min(0)
   unitPrice?: number;
 
-  @ApiPropertyOptional({ example: 'INR', default: 'BDT' })
+  @ApiPropertyOptional({ example: 'BDT', default: 'BDT' })
+  @CurrencyCode()
   @IsOptional()
   @IsString()
   @MaxLength(3)

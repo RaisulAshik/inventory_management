@@ -53,6 +53,9 @@ class PurchaseOrderItemDto {
 
   @ApiProperty()
   lineTotal: number;
+  /** The line remark, printed in the document's Remarks column. */
+  @ApiPropertyOptional()
+  notes?: string;
 }
 
 class SupplierDto {
@@ -226,6 +229,7 @@ export class PurchaseOrderResponseDto {
         taxPercentage: Number(item.taxPercentage),
         taxAmount: Number(item.taxAmount),
         lineTotal: Number(item.lineTotal),
+        notes: item.notes,
       }));
 
       this.itemCount = po.items.length;
@@ -402,6 +406,7 @@ export class PurchaseOrderDetailResponseDto {
         taxPercentage: Number(item.taxPercentage),
         taxAmount: Number(item.taxAmount),
         lineTotal: Number(item.lineTotal),
+        notes: item.notes,
       }));
 
       this.itemCount = po.items.length;

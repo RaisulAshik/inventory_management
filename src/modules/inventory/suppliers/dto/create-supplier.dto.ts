@@ -11,6 +11,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { CurrencyCode } from '@common/decorators/currency-code.decorator';
 import { Type } from 'class-transformer';
 import { CreateSupplierContactDto } from './create-supplier-contact.dto';
 
@@ -160,7 +161,8 @@ export class CreateSupplierDto {
   @Min(0)
   creditLimit?: number;
 
-  @ApiPropertyOptional({ example: 'INR', default: 'BDT' })
+  @ApiPropertyOptional({ example: 'BDT', default: 'BDT' })
+  @CurrencyCode()
   @IsOptional()
   @IsString()
   @MaxLength(3)

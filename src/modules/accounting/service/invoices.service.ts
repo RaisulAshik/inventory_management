@@ -183,7 +183,7 @@ export class InvoicesService {
       paymentMethodId,
       paymentDate: new Date(dto.paymentDate),
       amount: dto.amount,
-      currency: order.currency || 'INR',
+      currency: order.currency || 'BDT',
       status: OrderPaymentStatus.PENDING,
       paymentReference: dto.referenceNumber,
       notes: dto.notes,

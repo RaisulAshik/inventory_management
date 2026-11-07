@@ -100,7 +100,7 @@ export class JournalEntriesService {
           baseDebitAmount: debit * exchangeRate,
           baseCreditAmount: credit * exchangeRate,
           exchangeRate,
-          currency: line.currency || dto.currency || 'INR',
+          currency: line.currency || dto.currency || 'BDT',
         });
       });
 
@@ -116,7 +116,7 @@ export class JournalEntriesService {
         description: dto.description,
         totalDebit,
         totalCredit,
-        currency: dto.currency || 'INR',
+        currency: dto.currency || 'BDT',
         exchangeRate: dto.exchangeRate || 1,
         status: JournalEntryStatus.DRAFT,
         notes: dto.notes,

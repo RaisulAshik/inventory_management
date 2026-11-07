@@ -4,6 +4,7 @@ import { DataSource, QueryRunner } from 'typeorm';
 import { MysqlConnectionOptions } from 'typeorm/driver/mysql/MysqlConnectionOptions';
 import { tenantUsersTableDdl } from '@database/tenant-users-table';
 import { LinkEmployeesToUsers1700000000017 } from '@database/migrations/tenant/1700000000017-LinkEmployeesToUsers';
+import { BaseCurrencyToBdt1700000000018 } from '@database/migrations/tenant/1700000000018-BaseCurrencyToBdt';
 
 /**
  * Applies additive schema changes to every provisioned tenant, on startup.
@@ -11,8 +12,8 @@ import { LinkEmployeesToUsers1700000000017 } from '@database/migrations/tenant/1
  * The running code maps these tables and columns, so a tenant without them
  * fails at query time — `Table '<tenant>.users' doesn't exist`, `Unknown
  * column`. Applying them here means deploying the build is enough; no tenant
- * is left waiting on a hand-run script. Everything here is idempotent and
- * only ever adds:
+ * is left waiting on a hand-run script. Everything here is idempotent: once a
+ * tenant is up to date, a startup only reads.
  *
  *  - the `users` table, and a copy of any master user of the tenant who has
  *    no row yet. It never re-keys an existing row — a tenant still holding
@@ -22,7 +23,10 @@ import { LinkEmployeesToUsers1700000000017 } from '@database/migrations/tenant/1
  *    their login (existing pairs matched on email), an employee record for
  *    every login that has none, and the one-employee-per-login keys. Every
  *    user is an employee, and User Management edits people through that
- *    record, so a login without one cannot be edited at all.
+ *    record, so a login without one cannot be edited at all;
+ *  - migration 018: BDT as the base currency. Once per tenant, every INR
+ *    (and lower-case code) is corrected and the INR column defaults are
+ *    repointed at BDT; documents print the stored code.
  *
  * Runs over the master connection: the tenant schemas are on the same server,
  * and this is the connection provisioning already uses to build them. Each
@@ -67,6 +71,9 @@ export class TenantSchemaBootstrap implements OnApplicationBootstrap {
       );
       await this.attempt(databaseName, 'an employee record for every user', () =>
         this.linkEmployeesToUsers(databaseName),
+      );
+      await this.attempt(databaseName, 'BDT as the base currency', () =>
+        this.baseCurrencyToBdt(databaseName),
       );
     }
   }
@@ -127,6 +134,50 @@ export class TenantSchemaBootstrap implements OnApplicationBootstrap {
    * provisioning does.
    */
   private async linkEmployeesToUsers(databaseName: string): Promise<void> {
+    await this.onTenant(databaseName, async (runner) => {
+      const before = await this.countEmployees(runner);
+      await new LinkEmployeesToUsers1700000000017().up(runner);
+      const created = (await this.countEmployees(runner)) - before;
+      if (created > 0) {
+        this.logger.log(
+          `${databaseName}: created ${created} employee record(s) for users who had none`,
+        );
+      }
+    });
+  }
+
+  /**
+   * Migration 018, applied in place: BDT as the base currency.
+   *
+   * It rewrites currency codes only while some column still defaults to INR
+   * — the first time — and then repoints those defaults, so later startups
+   * find nothing to do and a record deliberately priced in rupees afterwards
+   * is left alone.
+   */
+  private async baseCurrencyToBdt(databaseName: string): Promise<void> {
+    await this.onTenant(databaseName, async (runner) => {
+      const [{ n }] = await runner.query(
+        `SELECT COUNT(*) AS n FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'currency'
+           AND COLUMN_DEFAULT = 'INR'`,
+      );
+      if (Number(n) === 0) return;
+      await new BaseCurrencyToBdt1700000000018().up(runner);
+      this.logger.log(
+        `${databaseName}: base currency set to BDT; INR records relabelled`,
+      );
+    });
+  }
+
+  /**
+   * Runs `work` on a connection opened on the tenant itself. Migrations work
+   * against the current database, which the shared master connection is
+   * not; the master credentials are used, as provisioning does.
+   */
+  private async onTenant(
+    databaseName: string,
+    work: (runner: QueryRunner) => Promise<void>,
+  ): Promise<void> {
     const master = this.masterDataSource.options as MysqlConnectionOptions;
     const tenant = new DataSource({
       type: 'mysql',
@@ -141,14 +192,7 @@ export class TenantSchemaBootstrap implements OnApplicationBootstrap {
     await tenant.initialize();
     const runner = tenant.createQueryRunner();
     try {
-      const before = await this.countEmployees(runner);
-      await new LinkEmployeesToUsers1700000000017().up(runner);
-      const created = (await this.countEmployees(runner)) - before;
-      if (created > 0) {
-        this.logger.log(
-          `${databaseName}: created ${created} employee record(s) for users who had none`,
-        );
-      }
+      await work(runner);
     } finally {
       await runner.release();
       await tenant.destroy();

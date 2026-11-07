@@ -10,8 +10,10 @@ import {
   ValidateNested,
   Min,
   IsNotEmpty,
+  MaxLength,
 } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
+import { CurrencyCode } from '@common/decorators/currency-code.decorator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateQuotationItemDto {
@@ -105,6 +107,13 @@ export class CreateQuotationDto {
   @IsString()
   @IsOptional()
   referenceNumber?: string;
+
+  @ApiPropertyOptional({ example: 'BDT', default: 'BDT' })
+  @CurrencyCode()
+  @IsString()
+  @MaxLength(3)
+  @IsOptional()
+  currency?: string;
 
   @ApiPropertyOptional()
   @IsString()

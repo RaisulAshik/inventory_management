@@ -54,7 +54,7 @@ export class GeneralLedgerService {
     const entry = glRepo.create({
       ...dto,
       runningBalance,
-      currency: dto.currency || 'INR',
+      currency: dto.currency || 'BDT',
       exchangeRate: dto.exchangeRate || 1,
       baseDebitAmount: dto.baseDebitAmount || dto.debitAmount,
       baseCreditAmount: dto.baseCreditAmount || dto.creditAmount,

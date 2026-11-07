@@ -94,7 +94,7 @@ export class PurchaseOrdersService {
       poDate: createDto.poDate || new Date(),
       expectedDeliveryDate: createDto.expectedDeliveryDate,
       status: PurchaseOrderStatus.DRAFT,
-      currency: createDto.currency || supplier.currency || 'INR',
+      currency: createDto.currency || supplier.currency || 'BDT',
       exchangeRate: createDto.exchangeRate || 1,
       subtotal: calculatedTotals.subtotal,
       discountPercentage: createDto.discountPercentage || 0,

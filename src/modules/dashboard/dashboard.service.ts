@@ -1,6 +1,32 @@
 import { Injectable } from '@nestjs/common';
 import { TenantConnectionManager } from '@database/tenant-connection.manager';
 
+/**
+ * Who is asking, and therefore which parts of the dashboard they may see.
+ *
+ * The overview is a composite: one response carrying revenue, purchasing,
+ * stock, customer and receivables figures side by side. Gating the endpoint as
+ * a whole would be all-or-nothing, so each section is gated on the permission
+ * that governs the screens the figure comes from. A section the viewer cannot
+ * see is not merely hidden — its query never runs.
+ */
+export interface DashboardViewer {
+  /** The tenant admin, who sees everything without holding any role. */
+  isAdmin: boolean;
+  /** Effective permission codes, resolved from the viewer's roles. */
+  permissions: Set<string>;
+}
+
+/** The permission each section of the overview is gated on. */
+export const OVERVIEW_SECTION_PERMISSIONS = {
+  sales: 'orders.read',
+  purchases: 'purchase-orders.read',
+  products: 'products.read',
+  lowStock: 'stock.read',
+  customers: 'customers.read',
+  overduePayments: 'customer_dues.read',
+} as const;
+
 @Injectable()
 export class DashboardService {
   constructor(
@@ -8,9 +34,34 @@ export class DashboardService {
   ) {}
 
   /**
+   * The permission codes a user holds through their roles.
+   *
+   * Read from the tenant database rather than the token: tokens minted by
+   * admin/auth/login carry no permissions array at all, so trusting the token
+   * would leave every tenant user looking unpermissioned.
+   */
+  async getEffectivePermissions(userId: string): Promise<string[]> {
+    const dataSource = await this.tenantConnectionManager.getDataSource();
+    const rows: Array<{ permissionCode: string }> = await dataSource.query(
+      `SELECT DISTINCT p.permission_code AS permissionCode
+       FROM permissions p
+       INNER JOIN role_permissions rp ON rp.permission_id = p.id
+       INNER JOIN user_roles ur ON ur.role_id = rp.role_id
+       WHERE ur.user_id = ?`,
+      [userId],
+    );
+    return rows.map((r) => r.permissionCode);
+  }
+
+  /** Whether this viewer may see a given section of the overview. */
+  private canSee(viewer: DashboardViewer, permission: string): boolean {
+    return viewer.isAdmin || viewer.permissions.has(permission);
+  }
+
+  /**
    * Get overall dashboard statistics
    */
-  async getOverviewStats(): Promise<any> {
+  async getOverviewStats(viewer: DashboardViewer): Promise<any> {
     const dataSource = await this.tenantConnectionManager.getDataSource();
 
     // Today's date range
@@ -30,10 +81,32 @@ export class DashboardService {
       999,
     );
 
-    // Sales stats
-    const salesStats = await dataSource.query(
-      `
-      SELECT 
+    const P = OVERVIEW_SECTION_PERMISSIONS;
+    const sees = {
+      sales: this.canSee(viewer, P.sales),
+      purchases: this.canSee(viewer, P.purchases),
+      products: this.canSee(viewer, P.products),
+      lowStock: this.canSee(viewer, P.lowStock),
+      customers: this.canSee(viewer, P.customers),
+      overduePayments: this.canSee(viewer, P.overduePayments),
+    };
+
+    // Each section's query runs only for a viewer entitled to the figure, so
+    // a warehouse user's dashboard never reads the revenue tables at all.
+    const [
+      salesStats,
+      todaySales,
+      pendingOrders,
+      purchaseStats,
+      customerCount,
+      productCount,
+      lowStockCount,
+      overduePayments,
+    ] = await Promise.all([
+      sees.sales
+        ? dataSource.query(
+            `
+      SELECT
         COUNT(*) as totalOrders,
         SUM(total_amount) as totalRevenue,
         SUM(paid_amount) as totalCollected,
@@ -42,100 +115,122 @@ export class DashboardService {
       WHERE status NOT IN ('CANCELLED', 'DRAFT')
         AND order_date BETWEEN ? AND ?
     `,
-      [startOfMonth, endOfMonth],
-    );
-
-    // Today's sales
-    const todaySales = await dataSource.query(
-      `
-      SELECT 
+            [startOfMonth, endOfMonth],
+          )
+        : [],
+      sees.sales
+        ? dataSource.query(
+            `
+      SELECT
         COUNT(*) as orderCount,
         COALESCE(SUM(total_amount), 0) as totalAmount
       FROM sales_orders
       WHERE status NOT IN ('CANCELLED', 'DRAFT')
         AND order_date BETWEEN ? AND ?
     `,
-      [startOfToday, endOfToday],
-    );
-
-    // Purchase stats
-    const purchaseStats = await dataSource.query(
-      `
-      SELECT 
+            [startOfToday, endOfToday],
+          )
+        : [],
+      sees.sales
+        ? dataSource.query(`
+      SELECT COUNT(*) as count
+      FROM sales_orders
+      WHERE status IN ('PENDING', 'CONFIRMED', 'PROCESSING')
+    `)
+        : [],
+      sees.purchases
+        ? dataSource.query(
+            `
+      SELECT
         COUNT(*) as totalPOs,
         SUM(total_amount) as totalPurchases
       FROM purchase_orders
       WHERE status NOT IN ('CANCELLED', 'DRAFT')
         AND order_date BETWEEN ? AND ?
     `,
-      [startOfMonth, endOfMonth],
-    );
-
-    // Customer count
-    const customerCount = await dataSource.query(`
-      SELECT COUNT(*) as count 
-      FROM customers 
+            [startOfMonth, endOfMonth],
+          )
+        : [],
+      sees.customers
+        ? dataSource.query(`
+      SELECT COUNT(*) as count
+      FROM customers
       WHERE deleted_at IS NULL AND is_active = 1
-    `);
-
-    // Product count
-    const productCount = await dataSource.query(`
-      SELECT COUNT(*) as count 
-      FROM products 
+    `)
+        : [],
+      sees.products
+        ? dataSource.query(`
+      SELECT COUNT(*) as count
+      FROM products
       WHERE deleted_at IS NULL AND is_active = 1
-    `);
-
-    // Low stock count
-    const lowStockCount = await dataSource.query(`
+    `)
+        : [],
+      sees.lowStock
+        ? dataSource.query(`
       SELECT COUNT(DISTINCT s.product_id) as count
       FROM inventory_stock s
       INNER JOIN products p ON s.product_id = p.id
       WHERE s.quantity_on_hand <= COALESCE(p.reorder_level, 0)
         AND p.is_stockable = 1
         AND p.deleted_at IS NULL
-    `);
-
-    // Pending orders
-    const pendingOrders = await dataSource.query(`
-      SELECT COUNT(*) as count 
-      FROM sales_orders 
-      WHERE status IN ('PENDING', 'CONFIRMED', 'PROCESSING')
-    `);
-
-    // Overdue payments
-    const overduePayments = await dataSource.query(`
-      SELECT 
+    `)
+        : [],
+      sees.overduePayments
+        ? dataSource.query(`
+      SELECT
         COUNT(*) as count,
         COALESCE(SUM(original_amount - paid_amount - adjusted_amount), 0) as totalOverdue
       FROM customer_dues
       WHERE status IN ('PENDING', 'PARTIALLY_PAID', 'OVERDUE')
         AND due_date < CURDATE()
-    `);
+    `)
+        : [],
+    ]);
+
+    // A section the viewer may not see is left off the response entirely,
+    // rather than returned as zero — a zero reads as "no sales this month",
+    // which is a different and misleading statement.
+    const inventory: Record<string, number> = {};
+    if (sees.products) {
+      inventory.totalProducts = parseInt(productCount[0]?.count) || 0;
+    }
+    if (sees.lowStock) {
+      inventory.lowStockCount = parseInt(lowStockCount[0]?.count) || 0;
+    }
 
     return {
-      sales: {
-        todayOrders: parseInt(todaySales[0]?.orderCount) || 0,
-        todayRevenue: parseFloat(todaySales[0]?.totalAmount) || 0,
-        monthOrders: parseInt(salesStats[0]?.totalOrders) || 0,
-        monthRevenue: parseFloat(salesStats[0]?.totalRevenue) || 0,
-        avgOrderValue: parseFloat(salesStats[0]?.avgOrderValue) || 0,
-      },
-      purchases: {
-        monthPOs: parseInt(purchaseStats[0]?.totalPOs) || 0,
-        monthPurchases: parseFloat(purchaseStats[0]?.totalPurchases) || 0,
-      },
-      inventory: {
-        totalProducts: parseInt(productCount[0]?.count) || 0,
-        lowStockCount: parseInt(lowStockCount[0]?.count) || 0,
-      },
-      customers: {
-        totalCustomers: parseInt(customerCount[0]?.count) || 0,
-      },
-      pendingOrders: parseInt(pendingOrders[0]?.count) || 0,
-      overduePayments: {
-        count: parseInt(overduePayments[0]?.count) || 0,
-        amount: parseFloat(overduePayments[0]?.totalOverdue) || 0,
-      },
+      /** Which sections this response carries, so the client need not guess. */
+      visibleSections: Object.entries(sees)
+        .filter(([, visible]) => visible)
+        .map(([section]) => section),
+      ...(sees.sales && {
+        sales: {
+          todayOrders: parseInt(todaySales[0]?.orderCount) || 0,
+          todayRevenue: parseFloat(todaySales[0]?.totalAmount) || 0,
+          monthOrders: parseInt(salesStats[0]?.totalOrders) || 0,
+          monthRevenue: parseFloat(salesStats[0]?.totalRevenue) || 0,
+          avgOrderValue: parseFloat(salesStats[0]?.avgOrderValue) || 0,
+        },
+        pendingOrders: parseInt(pendingOrders[0]?.count) || 0,
+      }),
+      ...(sees.purchases && {
+        purchases: {
+          monthPOs: parseInt(purchaseStats[0]?.totalPOs) || 0,
+          monthPurchases: parseFloat(purchaseStats[0]?.totalPurchases) || 0,
+        },
+      }),
+      ...((sees.products || sees.lowStock) && { inventory }),
+      ...(sees.customers && {
+        customers: {
+          totalCustomers: parseInt(customerCount[0]?.count) || 0,
+        },
+      }),
+      ...(sees.overduePayments && {
+        overduePayments: {
+          count: parseInt(overduePayments[0]?.count) || 0,
+          amount: parseFloat(overduePayments[0]?.totalOverdue) || 0,
+        },
+      }),
     };
   }
 

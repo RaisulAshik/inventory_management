@@ -14,6 +14,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { CurrencyCode } from '@common/decorators/currency-code.decorator';
 import { Type, Transform } from 'class-transformer';
 import { CustomerType } from '@common/enums';
 import { CreateCustomerAddressDto } from './create-customer-address.dto';
@@ -109,7 +110,8 @@ export class CreateCustomerDto {
   @Min(0)
   creditLimit?: number;
 
-  @ApiPropertyOptional({ example: 'INR', default: 'BDT' })
+  @ApiPropertyOptional({ example: 'BDT', default: 'BDT' })
+  @CurrencyCode()
   @IsOptional()
   @IsString()
   @MaxLength(3)

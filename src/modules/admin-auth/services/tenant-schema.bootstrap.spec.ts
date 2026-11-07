@@ -1,9 +1,10 @@
 import { DataSource } from 'typeorm';
 import { LinkEmployeesToUsers1700000000017 } from '@database/migrations/tenant/1700000000017-LinkEmployeesToUsers';
+import { BaseCurrencyToBdt1700000000018 } from '@database/migrations/tenant/1700000000018-BaseCurrencyToBdt';
 import { TenantSchemaBootstrap } from './tenant-schema.bootstrap';
 
-// Migration 017 runs on its own tenant connection; stand both in, so no test
-// opens a real one.
+// Migrations 017 and 018 run on their own tenant connections; stand those and
+// the migrations in, so no test opens a real connection.
 jest.mock('typeorm', () => ({
   ...jest.requireActual('typeorm'),
   DataSource: jest.fn(),
@@ -12,22 +13,36 @@ jest.mock(
   '@database/migrations/tenant/1700000000017-LinkEmployeesToUsers',
   () => ({ LinkEmployeesToUsers1700000000017: jest.fn() }),
 );
+jest.mock(
+  '@database/migrations/tenant/1700000000018-BaseCurrencyToBdt',
+  () => ({ BaseCurrencyToBdt1700000000018: jest.fn() }),
+);
 
 const tenantConnections: Array<{ database: string; released: boolean; destroyed: boolean }> = [];
 let migrationUp: jest.Mock;
+let currencyUp: jest.Mock;
+/** How many currency columns a tenant still defaults to INR. */
+let inrDefaults = 0;
 
 beforeEach(() => {
   tenantConnections.length = 0;
+  inrDefaults = 0;
   migrationUp = jest.fn().mockResolvedValue(undefined);
+  currencyUp = jest.fn().mockResolvedValue(undefined);
   (LinkEmployeesToUsers1700000000017 as unknown as jest.Mock).mockImplementation(
     () => ({ up: migrationUp }),
+  );
+  (BaseCurrencyToBdt1700000000018 as unknown as jest.Mock).mockImplementation(
+    () => ({ up: currencyUp }),
   );
   (DataSource as unknown as jest.Mock).mockImplementation((options: any) => {
     const record = { database: options.database, released: false, destroyed: false };
     tenantConnections.push(record);
     const runner = {
       hasTable: jest.fn().mockResolvedValue(true),
-      query: jest.fn().mockResolvedValue([{ n: 0 }]),
+      query: jest.fn((sql: string) =>
+        Promise.resolve([{ n: sql.includes("COLUMN_DEFAULT = 'INR'") ? inrDefaults : 0 }]),
+      ),
       release: jest.fn(() => {
         record.released = true;
         return Promise.resolve();
@@ -150,11 +165,30 @@ describe('TenantSchemaBootstrap', () => {
     await bootstrap.onApplicationBootstrap();
 
     expect(migrationUp).toHaveBeenCalledTimes(2);
-    expect(tenantConnections.map((c) => c.database)).toEqual([
-      'erp_tenant_1',
-      'erp_tenant_2',
-    ]);
+    // Each tenant's work runs on a connection to that tenant.
+    expect(new Set(tenantConnections.map((c) => c.database))).toEqual(
+      new Set(['erp_tenant_1', 'erp_tenant_2']),
+    );
     // Closed again whatever happened, so startup leaves no pool behind.
+    expect(tenantConnections.every((c) => c.released && c.destroyed)).toBe(true);
+  });
+
+  it('runs migration 018 while a tenant still has INR defaults', async () => {
+    inrDefaults = 3;
+    const { bootstrap } = makeBootstrap({ tenants: [tenant(1)] });
+    await bootstrap.onApplicationBootstrap();
+
+    expect(currencyUp).toHaveBeenCalledTimes(1);
+  });
+
+  // Once the defaults are BDT, rerunning would rewrite records someone
+  // deliberately priced in rupees since.
+  it('leaves currencies alone once the defaults are BDT', async () => {
+    inrDefaults = 0;
+    const { bootstrap } = makeBootstrap({ tenants: [tenant(1)] });
+    await bootstrap.onApplicationBootstrap();
+
+    expect(currencyUp).not.toHaveBeenCalled();
     expect(tenantConnections.every((c) => c.released && c.destroyed)).toBe(true);
   });
 

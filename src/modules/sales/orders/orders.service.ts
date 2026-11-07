@@ -39,7 +39,10 @@ import { AddPaymentDto } from './dto/add-payment.dto';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrderFilterDto } from './dto/order-filter.dto';
 import { UpdateOrderDto, UpdateOrderItemDto } from './dto/update-order.dto';
-import { OrderReportQueryDto, SalesReportGroupBy } from './dto/order-report.dto';
+import {
+  OrderReportQueryDto,
+  SalesReportGroupBy,
+} from './dto/order-report.dto';
 import { CustomerDuesService } from '@/modules/due-management';
 
 @Injectable()
@@ -1329,7 +1332,10 @@ export class OrdersService {
       'balance',
     ];
     const shaped = rows.map((r: any) => {
-      const out: any = { key: String(r.key ?? ''), label: String(r.label ?? '') };
+      const out: any = {
+        key: String(r.key ?? ''),
+        label: String(r.label ?? ''),
+      };
       numeric.forEach((f) => (out[f] = Number(r[f]) || 0));
       return out;
     });

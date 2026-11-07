@@ -50,6 +50,9 @@ class OrderItemDto {
 
   @ApiProperty()
   lineTotal: number;
+  /** The line remark, printed in the document's Remarks column. */
+  @ApiPropertyOptional()
+  notes?: string;
 }
 
 class OrderPaymentDto {
@@ -247,6 +250,7 @@ export class OrderResponseDto {
         taxPercentage: Number(item.taxPercentage),
         taxAmount: Number(item.taxAmount),
         lineTotal: Number(item.lineTotal),
+        notes: item.notes,
         availableQuantity: Number((item as any).availableQuantity ?? 0),
       }));
 

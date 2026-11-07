@@ -10,6 +10,7 @@ import {
   ValidateNested,
   Min,
 } from 'class-validator';
+import { CurrencyCode } from '@common/decorators/currency-code.decorator';
 import { Type } from 'class-transformer';
 
 export class CreatePurchaseOrderItemDto {
@@ -86,7 +87,8 @@ export class CreatePurchaseOrderDto {
   @IsDate()
   expectedDeliveryDate?: Date;
 
-  @ApiPropertyOptional({ example: 'INR', default: 'BDT' })
+  @ApiPropertyOptional({ example: 'BDT', default: 'BDT' })
+  @CurrencyCode()
   @IsOptional()
   @IsString()
   currency?: string;

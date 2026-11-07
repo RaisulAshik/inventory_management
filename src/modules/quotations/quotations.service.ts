@@ -115,6 +115,8 @@ export class QuotationsService {
 
     const quotation = quotationRepo.create({
       ...dto,
+      // Explicit, so a quotation never inherits whatever the column default is.
+      currency: dto.currency || 'BDT',
       quotationNumber,
       status: QuotationStatus.DRAFT,
       tenantId,
@@ -331,6 +333,7 @@ export class QuotationsService {
       'paymentTermsId',
       'salesPersonId',
       'referenceNumber',
+      'currency',
       'notes',
       'internalNotes',
       'termsAndConditions',
