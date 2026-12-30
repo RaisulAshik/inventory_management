@@ -32,6 +32,18 @@ export function hasPermission(
 }
 
 /**
+ * Whether the caller may see cost and unit prices. Admins only.
+ *
+ * Deliberately not `type === 'admin'`, which the checks around this one do
+ * accept: /admin/auth/login stamps that on every token it issues, including
+ * ones for users who are not admins. `viewPrices` is how /auth/login marks an
+ * admin, since its tokens carry no `isAdmin`.
+ */
+export function canViewPrices(user: JwtPayload | undefined): boolean {
+  return user?.isAdmin === true || user?.viewPrices === true;
+}
+
+/**
  * Whether this caller may approve their own documents.
  *
  * Passed into the approval services, which default it to `false` — so a caller

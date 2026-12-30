@@ -29,11 +29,14 @@ import { ShipOrderDto } from './dto/ship-order.dto';
 import { OrderResponseDto } from './dto/order-response.dto';
 import { Permissions } from '@common/decorators/permissions.decorator';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
+import { PriceVisibility } from '@common/decorators/price-visibility.decorator';
 import { ApiPaginatedResponse } from '@common/decorators/api-paginated-response.decorator';
 import { JwtPayload } from '@common/interfaces';
 
 @ApiTags('Sales Orders')
 @ApiBearerAuth()
+// Priced from the selling price, which everyone may see, so it can be sent back.
+@PriceVisibility({ keepInput: true })
 @Controller('orders')
 export class OrdersController {
   constructor(private readonly ordersService: OrdersService) {}

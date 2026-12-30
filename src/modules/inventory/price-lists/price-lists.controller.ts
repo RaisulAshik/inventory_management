@@ -10,6 +10,7 @@ import {
   HttpCode,
   HttpStatus,
   ParseUUIDPipe,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -23,6 +24,8 @@ import { PriceListsService } from './price-lists.service';
 import { PaginationDto } from '@common/dto/pagination.dto';
 import { Permissions } from '@common/decorators/permissions.decorator';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
+import { PriceVisibility } from '@common/decorators/price-visibility.decorator';
+import { PriceAdminGuard } from '@common/guards/price-admin.guard';
 import { ApiPaginatedResponse } from '@common/decorators/api-paginated-response.decorator';
 import { JwtPayload } from '@common/interfaces';
 import { PriceListType } from '@entities/tenant';
@@ -33,6 +36,7 @@ import { UpdatePriceListDto } from './dto/update-price-list.dto';
 
 @ApiTags('Price Lists')
 @ApiBearerAuth()
+@PriceVisibility({ extraFields: ['price'] })
 @Controller('price-lists')
 export class PriceListsController {
   constructor(private readonly priceListsService: PriceListsService) {}
@@ -182,6 +186,7 @@ export class PriceListsController {
 
   // Item endpoints
   @Post(':id/items')
+  @UseGuards(PriceAdminGuard)
   @Permissions('price-lists.update')
   @ApiOperation({ summary: 'Add item to price list' })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid' })
@@ -194,6 +199,7 @@ export class PriceListsController {
   }
 
   @Post(':id/items/bulk')
+  @UseGuards(PriceAdminGuard)
   @Permissions('price-lists.update')
   @ApiOperation({ summary: 'Bulk add items to price list' })
   @ApiParam({ name: 'id', type: 'string', format: 'uuid' })

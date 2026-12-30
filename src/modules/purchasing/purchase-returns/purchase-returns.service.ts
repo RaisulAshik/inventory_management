@@ -25,6 +25,9 @@ import { PurchaseReturnFilterDto } from './dto/purchase-return-filter.dto';
 import { UpdatePurchaseReturnDto } from './dto/update-purchase-return.dto';
 import { AccountingIntegrationService } from '@modules/accounting/service/accounting-integration.service';
 
+/** What a return needs from a GRN or purchase order line. */
+type SourceLine = { productId: string; variantId?: string; unitPrice: number };
+
 @Injectable()
 export class PurchaseReturnsService {
   constructor(
@@ -52,6 +55,7 @@ export class PurchaseReturnsService {
     let supplierId: string;
     let warehouseId: string;
     let currency: string;
+    let sourceItems: SourceLine[];
 
     if (createDto.grnId) {
       const grnRepo = dataSource.getRepository(GoodsReceivedNote);
@@ -67,6 +71,7 @@ export class PurchaseReturnsService {
       supplierId = grn.supplierId;
       warehouseId = createDto.warehouseId || grn.warehouseId;
       currency = grn.currency;
+      sourceItems = grn.items;
 
       // Validate items against GRN
       await this.validateReturnItemsAgainstGrn(grn, createDto.items, dataSource);
@@ -86,6 +91,7 @@ export class PurchaseReturnsService {
       supplierId = po.supplierId;
       warehouseId = createDto.warehouseId || po.warehouseId;
       currency = po.currency;
+      sourceItems = po.items;
 
       // Validate items against PO
       await this.validateReturnItemsAgainstPo(po, createDto.items, dataSource);
@@ -95,11 +101,13 @@ export class PurchaseReturnsService {
       );
     }
 
+    const items = this.withSourcePrices(createDto.items, sourceItems);
+
     // Generate return number
     const returnNumber = await getNextSequence(dataSource, 'PURCHASE_RETURN');
 
     // Calculate totals
-    const totals = this.calculateReturnTotals(createDto.items);
+    const totals = this.calculateReturnTotals(items);
 
     const purchaseReturn = returnRepo.create({
       id: uuidv4(),
@@ -124,9 +132,31 @@ export class PurchaseReturnsService {
     const savedReturn = await returnRepo.save(purchaseReturn);
 
     // Create return items
-    await this.createReturnItems(savedReturn.id, createDto.items, dataSource);
+    await this.createReturnItems(savedReturn.id, items, dataSource);
 
     return this.findById(savedReturn.id);
+  }
+
+  /**
+   * Fill in missing unit prices from the document being returned against.
+   * Uses the same line match as the validation that runs before it.
+   */
+  private withSourcePrices(
+    items: CreatePurchaseReturnDto['items'],
+    source: SourceLine[],
+  ) {
+    return items.map((item) => ({
+      ...item,
+      unitPrice:
+        item.unitPrice ??
+        Number(
+          source.find(
+            (s) =>
+              s.productId === item.productId &&
+              (!item.variantId || s.variantId === item.variantId),
+          )?.unitPrice ?? 0,
+        ),
+    }));
   }
 
   /**

@@ -43,10 +43,14 @@ class CreatePurchaseReturnItemDto {
   @IsNotEmpty()
   uomId: string;
 
-  @ApiProperty({ example: 50 })
+  @ApiPropertyOptional({
+    example: 50,
+    description: 'Defaults to the price on the GRN or purchase order',
+  })
+  @IsOptional()
   @IsNumber()
   @Min(0)
-  unitPrice: number;
+  unitPrice?: number;
 
   @ApiPropertyOptional()
   @IsOptional()

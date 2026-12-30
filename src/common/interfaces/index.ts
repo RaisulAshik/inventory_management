@@ -17,6 +17,11 @@ export interface JwtPayload {
   // Present only on admin-issued tokens (admin/auth/login)
   isAdmin?: boolean;
   type?: string;
+  /**
+   * Set on /auth/login tokens of an admin. Those leave out `isAdmin` because
+   * it also bypasses the permission and session checks.
+   */
+  viewPrices?: boolean;
   tenantCode?: string;
   tenantDatabase?: string;
 }

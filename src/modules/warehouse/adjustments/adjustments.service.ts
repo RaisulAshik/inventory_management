@@ -16,6 +16,7 @@ import { TenantConnectionManager } from '@database/tenant-connection.manager';
 import { PaginatedResult } from '@common/interfaces';
 import { paginate } from '@common/utils/pagination.util';
 import { getNextSequence } from '@common/utils/sequence.util';
+import { withProductCosts } from '@common/utils/product-cost.util';
 import { StockMovementType } from '@common/enums';
 import {
   StockAdjustment,
@@ -88,7 +89,7 @@ export class AdjustmentsService {
   ): Promise<void> {
     const itemRepo = dataSource.getRepository(StockAdjustmentItem);
 
-    for (const itemDto of items) {
+    for (const itemDto of await withProductCosts(items, dataSource)) {
       const item = itemRepo.create({
         id: uuidv4(),
         stockAdjustmentId: adjustmentId,
@@ -427,12 +428,14 @@ export class AdjustmentsService {
 
     const systemQuantity = stock ? Number(stock.quantityOnHand) : 0;
     const adjustmentQuantity = itemDto.physicalQuantity - systemQuantity;
-    const valueImpact = adjustmentQuantity * (itemDto.unitCost || 0);
+    const [{ unitCost }] = await withProductCosts([itemDto], dataSource);
+    const valueImpact = adjustmentQuantity * (unitCost || 0);
 
     const item = itemRepo.create({
       id: uuidv4(),
       stockAdjustmentId: adjustmentId,
       ...itemDto,
+      unitCost,
       systemQuantity,
       adjustmentQuantity,
       valueImpact,

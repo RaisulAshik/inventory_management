@@ -22,6 +22,7 @@ import { StockService } from './stock.service';
 import { PaginationDto } from '@common/dto/pagination.dto';
 import { Permissions } from '@common/decorators/permissions.decorator';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
+import { canViewPrices } from '@common/utils/authorization.util';
 import { JwtPayload } from '@common/interfaces';
 import {
   StockFilterDto,
@@ -155,12 +156,16 @@ export class StockController {
   })
   async exportStock(
     @Query() filterDto: ExportStockFilterDto,
+    @CurrentUser() currentUser: JwtPayload,
     @Res() res: Response,
   ) {
     if (filterDto.status === 'outOfStock') filterDto.outOfStock = true;
     else if (filterDto.status === 'lowStock') filterDto.lowStock = true;
     const exportFormat = filterDto.format ?? 'csv';
-    const rows = await this.stockService.exportStockData(filterDto);
+    const rows = await this.stockService.exportStockData(
+      filterDto,
+      canViewPrices(currentUser),
+    );
     const timestamp = new Date().toISOString().slice(0, 10);
     const filename = `stock-export-${timestamp}`;
 
@@ -229,16 +234,20 @@ export class StockController {
   @ApiQuery({ name: 'toDate', required: false, description: 'YYYY-MM-DD' })
   async exportMovements(
     @Query() filterDto: ExportMovementFilterDto,
+    @CurrentUser() currentUser: JwtPayload,
     @Res() res: Response,
   ) {
     const exportFormat = filterDto.format ?? 'csv';
-    const rows = await this.stockService.exportMovementsData({
-      productId: filterDto.productId,
-      warehouseId: filterDto.warehouseId,
-      movementType: filterDto.movementType,
-      fromDate: filterDto.fromDate,
-      toDate: filterDto.toDate,
-    });
+    const rows = await this.stockService.exportMovementsData(
+      {
+        productId: filterDto.productId,
+        warehouseId: filterDto.warehouseId,
+        movementType: filterDto.movementType,
+        fromDate: filterDto.fromDate,
+        toDate: filterDto.toDate,
+      },
+      canViewPrices(currentUser),
+    );
     const timestamp = new Date().toISOString().slice(0, 10);
     const filename = `stock-movements-${timestamp}`;
 

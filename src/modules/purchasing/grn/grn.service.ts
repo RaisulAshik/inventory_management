@@ -81,7 +81,8 @@ export class GrnService {
     const grnNumber = await getNextSequence(dataSource, 'GRN');
 
     // Calculate totals — apply PO-level discount/tax proportionally
-    const totals = this.calculateGrnTotals(createDto.items, po);
+    const items = this.withOrderPrices(po, createDto.items);
+    const totals = this.calculateGrnTotals(items, po);
 
     const grn = grnRepo.create({
       id: uuidv4(),
@@ -106,9 +107,28 @@ export class GrnService {
     const savedGrn = await grnRepo.save(grn);
 
     // Create GRN items
-    await this.createGrnItems(savedGrn.id, po, createDto.items, dataSource);
+    await this.createGrnItems(savedGrn.id, po, items, dataSource);
 
     return this.findById(savedGrn.id);
+  }
+
+  /**
+   * Fill in missing unit prices from the purchase order, before the totals are
+   * worked out from them.
+   */
+  private withOrderPrices(po: PurchaseOrder, items: CreateGrnDto['items']) {
+    return items.map((item) => ({
+      ...item,
+      unitPrice:
+        item.unitPrice ||
+        Number(
+          po.items.find(
+            (i) =>
+              i.productId === item.productId &&
+              (!item.variantId || i.variantId === item.variantId),
+          )?.unitPrice ?? 0,
+        ),
+    }));
   }
 
   /**

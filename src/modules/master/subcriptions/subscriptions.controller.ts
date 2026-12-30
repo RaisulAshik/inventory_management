@@ -19,6 +19,7 @@ import {
 import { SubscriptionsService } from './subscriptions.service';
 import { PaginationDto } from '@common/dto/pagination.dto';
 import { Permissions } from '@common/decorators/permissions.decorator';
+import { PriceVisibility } from '@common/decorators/price-visibility.decorator';
 import { ApiPaginatedResponse } from '@common/decorators/api-paginated-response.decorator';
 import { CreateSubscriptionDto } from './dto/create-subscription.dto';
 import { SubscriptionResponseDto } from './dto/subscription-response.dto';
@@ -32,6 +33,8 @@ import { AdminJwtAuthGuard } from '@modules/admin-auth/guards/admin-jwt-auth.gua
 @ApiTags('Subscriptions (Master)')
 @ApiBearerAuth()
 @UseGuards(AdminJwtAuthGuard)
+// `unitPrice` here is what the tenant pays for its plan.
+@PriceVisibility({ ignore: true })
 @Controller('master/subscriptions')
 export class SubscriptionsController {
   constructor(private readonly subscriptionsService: SubscriptionsService) {}

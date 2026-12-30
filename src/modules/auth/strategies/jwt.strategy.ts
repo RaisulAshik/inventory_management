@@ -33,6 +33,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       // Preserve admin-token fields so guards can detect token type
       isAdmin: payload.isAdmin,
       type: payload.type,
+      viewPrices: payload.viewPrices,
       tenantCode: payload.tenantCode,
       tenantDatabase: payload.tenantDatabase,
     };

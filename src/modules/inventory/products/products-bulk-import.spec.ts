@@ -707,6 +707,57 @@ describe('ProductsService – Bulk Import', () => {
   });
 
   // ══════════════════════════════════════════════════════════════════════
+  // 10b. Cost columns
+  // ══════════════════════════════════════════════════════════════════════
+
+  describe('cost columns', () => {
+    const headers = ['sku', 'product_name', 'uom', 'cost_price', 'variant_name', 'variant_cost_price'];
+    const upsert = async (cols: string[], row: string[], includeCost: boolean) => {
+      const variantRepo = makeVariantRepo({
+        findOne: jest.fn().mockResolvedValue({ id: 'v1' }),
+      });
+      productRepo.find.mockResolvedValue([{ id: 'p1', sku: 'PRD-001' }]);
+      dataSource.getRepository.mockImplementation((Entity: any) => {
+        if (Entity?.name === 'UnitOfMeasure') {
+          return makeLookupRepo([{ id: 'u1', uomName: 'Pieces', symbol: 'PCS', uomCode: 'PCS' }]);
+        }
+        return Entity?.name === 'ProductVariant' ? variantRepo : makeLookupRepo();
+      });
+      const file = makeFile(buildCsv(cols, [row]), 'text/csv');
+      const result = await service.bulkImport(file, 'UPSERT', USER_ID, includeCost);
+      expect(result.success).toBe(1);
+      return {
+        product: productRepo.update.mock.calls[0][1].costPrice,
+        variant: variantRepo.update.mock.calls[0]?.[1].costPrice,
+      };
+    };
+    const row = ['PRD-001', 'Widget', 'PCS', '50', 'Red', '60'];
+
+    it('writes them for an admin', async () => {
+      expect(await upsert(headers, row, true)).toEqual({ product: 50, variant: 60 });
+    });
+
+    it('ignores them from anyone else, leaving stored costs alone', async () => {
+      expect(await upsert(headers, row, false)).toEqual({ product: undefined, variant: undefined });
+    });
+
+    it('does not reset the cost when the file has no cost column', async () => {
+      const { product } = await upsert(headers.slice(0, 3), row.slice(0, 3), true);
+      expect(product).toBeUndefined();
+    });
+
+    it('are exported only when asked for', async () => {
+      const qb = productRepo.createQueryBuilder();
+      qb.getMany = jest.fn().mockResolvedValue([{ sku: 'A', productName: 'W', costPrice: 50, sellingPrice: 90 }]);
+      const csv = async (includeCost?: boolean) =>
+        (await service.exportProducts({} as any, 'csv', includeCost)).toString();
+      expect(await csv(true)).toContain('cost_price');
+      expect(await csv()).not.toContain('cost_price');
+      expect(await csv()).toContain('selling_price');
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════════════
   // 11. downloadTemplate()
   // ══════════════════════════════════════════════════════════════════════
 
@@ -718,7 +769,7 @@ describe('ProductsService – Bulk Import', () => {
     });
 
     it('returns a parseable XLSX with the correct headers', async () => {
-      const buf = await service.downloadTemplate();
+      const buf = await service.downloadTemplate(true);
       const wb = new ExcelJS.Workbook();
       await wb.xlsx.load(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer);
       const ws = wb.worksheets[0];
@@ -731,6 +782,29 @@ describe('ProductsService – Bulk Import', () => {
       expect(headers).toContain('uom');
       expect(headers).toContain('cost_price');
       expect(headers).toContain('selling_price');
+    });
+
+    it('leaves the cost columns out by default, keeping the rest aligned', async () => {
+      const [withCost, without] = await Promise.all(
+        [true, false].map(async (includeCost) => {
+          const buf = await service.downloadTemplate(includeCost);
+          const wb = new ExcelJS.Workbook();
+          await wb.xlsx.load(buf as any);
+          const ws = wb.worksheets[0];
+          const headers = (ws.getRow(1).values as string[]).slice(1);
+          return [2, 3, 4].map((r) =>
+            Object.fromEntries(
+              headers.map((h, i) => [h, String(ws.getRow(r).getCell(i + 1).value ?? '')]),
+            ),
+          );
+        }),
+      );
+      withCost.forEach((row) => {
+        expect(row).toHaveProperty('cost_price');
+        delete row.cost_price;
+        delete row.variant_cost_price;
+      });
+      expect(without).toEqual(withCost);
     });
 
     it('includes at least 2 sample data rows', async () => {

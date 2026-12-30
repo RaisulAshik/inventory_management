@@ -37,10 +37,14 @@ export class CreateQuotationItemDto {
   @Min(0.0001)
   quantity: number;
 
-  @ApiProperty()
+  @ApiPropertyOptional({
+    description:
+      'Defaults to the price already on the quotation, then the selling price',
+  })
+  @IsOptional()
   @IsNumber()
   @Min(0)
-  unitPrice: number;
+  unitPrice?: number;
 
   @ApiPropertyOptional({ enum: ['PERCENTAGE', 'FIXED'] })
   @IsEnum(['PERCENTAGE', 'FIXED'])

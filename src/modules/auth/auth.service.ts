@@ -297,6 +297,7 @@ export class AuthService {
       tenantId,
       roles,
       permissions,
+      ...(user.isAdmin === true && { viewPrices: true }),
     };
 
     const accessToken = this.jwtService.sign(payload, {

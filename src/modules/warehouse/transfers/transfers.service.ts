@@ -16,6 +16,7 @@ import { TenantConnectionManager } from '@database/tenant-connection.manager';
 import { PaginatedResult } from '@common/interfaces';
 import { paginate } from '@common/utils/pagination.util';
 import { getNextSequence } from '@common/utils/sequence.util';
+import { withProductCosts } from '@common/utils/product-cost.util';
 import { StockMovementType } from '@common/enums';
 import {
   WarehouseTransfer,
@@ -92,7 +93,7 @@ export class TransfersService {
   ): Promise<void> {
     const itemRepo = dataSource.getRepository(WarehouseTransferItem);
 
-    for (const itemDto of items) {
+    for (const itemDto of await withProductCosts(items, dataSource)) {
       const item = itemRepo.create({
         id: uuidv4(),
         warehouseTransferId: transferId,
@@ -591,10 +592,11 @@ export class TransfersService {
     const dataSource = await this.tenantConnectionManager.getDataSource();
     const itemRepo = dataSource.getRepository(WarehouseTransferItem);
 
+    const [line] = await withProductCosts([itemDto], dataSource);
     const item = itemRepo.create({
       id: uuidv4(),
       warehouseTransferId: transferId,
-      ...itemDto,
+      ...line,
     } as DeepPartial<WarehouseTransferItem>);
 
     const saved = await itemRepo.save(item);

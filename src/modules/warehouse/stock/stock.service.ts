@@ -13,6 +13,7 @@ import { PaginatedResult } from '@common/interfaces';
 import { paginate } from '@common/utils/pagination.util';
 import { StockMovementType } from '@common/enums';
 import { getNextSequence } from '@common/utils/sequence.util';
+import { withoutPrices } from '@common/utils/price-visibility.util';
 import {
   InventoryStock,
   StockMovement,
@@ -492,7 +493,10 @@ Get location-wise inventory
   /**
    * Fetch raw stock data for export (no pagination)
    */
-  async exportStockData(filterDto: StockFilterDto): Promise<any[]> {
+  async exportStockData(
+    filterDto: StockFilterDto,
+    includeCost = false,
+  ): Promise<any[]> {
     const dataSource = await this.tenantConnectionManager.getDataSource();
 
     let query = `
@@ -545,19 +549,26 @@ Get location-wise inventory
 
     query += ` ORDER BY w.warehouse_name ASC, p.product_name ASC`;
 
-    return dataSource.query(query, params);
+    const rows: any[] = await dataSource.query(query, params);
+    // Total Value is On Hand × Unit Cost, so it goes with it.
+    return includeCost
+      ? rows
+      : (withoutPrices(rows, ['Total Value']) as any[]);
   }
 
   /**
    * Fetch raw stock movements for export (no pagination)
    */
-  async exportMovementsData(filterDto: {
-    productId?: string;
-    warehouseId?: string;
-    movementType?: string;
-    fromDate?: string;
-    toDate?: string;
-  }): Promise<any[]> {
+  async exportMovementsData(
+    filterDto: {
+      productId?: string;
+      warehouseId?: string;
+      movementType?: string;
+      fromDate?: string;
+      toDate?: string;
+    },
+    includeCost = false,
+  ): Promise<any[]> {
     const dataSource = await this.tenantConnectionManager.getDataSource();
 
     let query = `
@@ -611,6 +622,7 @@ Get location-wise inventory
 
     query += ` ORDER BY m.movement_date DESC`;
 
-    return dataSource.query(query, params);
+    const rows: any[] = await dataSource.query(query, params);
+    return includeCost ? rows : (withoutPrices(rows) as any[]);
   }
 }

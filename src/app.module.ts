@@ -31,6 +31,7 @@ import { TenantGuard } from '@common/guards/tenant.guard';
 import { HttpExceptionFilter } from '@common/filters/http-exception.filter';
 import { TransformInterceptor } from '@common/interceptors/transform.interceptor';
 import { LoggingInterceptor } from '@common/interceptors/logging.interceptor';
+import { PriceVisibilityInterceptor } from '@common/interceptors/price-visibility.interceptor';
 import { TenantMiddleware } from '@common/middleware/tenant.middleware';
 import { LoggingMiddleware } from '@common/middleware/logger.middleware';
 import { PermissionsCatalogueValidator } from '@common/permissions-catalogue.validator';
@@ -155,6 +156,10 @@ import { RolesModule } from '@modules/roles/roles.module';
     {
       provide: APP_INTERCEPTOR,
       useClass: LoggingInterceptor,
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: PriceVisibilityInterceptor,
     },
   ],
 })

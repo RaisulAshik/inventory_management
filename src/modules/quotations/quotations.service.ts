@@ -75,7 +75,8 @@ export class QuotationsService {
       if (!product)
         throw new NotFoundException(`Product ${itemDto.productId} not found`);
 
-      const grossAmount = itemDto.quantity * itemDto.unitPrice;
+      const unitPrice = itemDto.unitPrice ?? Number(product.sellingPrice ?? 0);
+      const grossAmount = itemDto.quantity * unitPrice;
       let itemDiscountAmount = 0;
 
       if (itemDto.discountType === 'PERCENTAGE') {
@@ -92,6 +93,7 @@ export class QuotationsService {
 
       items.push({
         ...itemDto,
+        unitPrice,
         productName: product.productName,
         sku: product.sku,
         discountAmount: itemDiscountAmount,
@@ -239,6 +241,26 @@ export class QuotationsService {
     return quotation;
   }
 
+  /**
+   * Hands out the saved unit price of each line, first match first. Lines are
+   * matched on product and variant because the update carries no line ids.
+   */
+  private storedPrices(items: QuotationItem[] = []) {
+    const remaining = [...items];
+    return (line: {
+      productId: string;
+      variantId?: string;
+    }): number | undefined => {
+      const index = remaining.findIndex(
+        (i) =>
+          i.productId === line.productId &&
+          (i.variantId ?? null) === (line.variantId ?? null),
+      );
+      if (index === -1) return undefined;
+      return Number(remaining.splice(index, 1)[0].unitPrice);
+    };
+  }
+
   async update(id: string, dto: UpdateQuotationDto): Promise<Quotation> {
     const quotationRepo = await this.getRepo<Quotation>(Quotation);
     const quotationItemRepo = await this.getRepo<QuotationItem>(QuotationItem);
@@ -251,6 +273,7 @@ export class QuotationsService {
 
     // If items are being updated, recalculate
     if (dto.items) {
+      const takeStoredPrice = this.storedPrices(quotation.items);
       await quotationItemRepo.delete({ quotationId: id });
       // Rebuild items (same logic as create)
       const items: Partial<QuotationItem>[] = [];
@@ -264,7 +287,11 @@ export class QuotationsService {
           throw new NotFoundException(`Product ${itemDto.productId} not found`);
 
         const quantity = itemDto.quantity;
-        const unitPrice = itemDto.unitPrice;
+        // Taken even when the caller sent a price, so that repeated lines of
+        // one product stay matched up in order.
+        const storedPrice = takeStoredPrice(itemDto);
+        const unitPrice =
+          itemDto.unitPrice ?? storedPrice ?? Number(product.sellingPrice ?? 0);
         const grossAmount = quantity * unitPrice;
 
         let itemDiscountAmount = 0;

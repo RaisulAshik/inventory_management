@@ -1,5 +1,6 @@
 import {
   canSelfApprove,
+  canViewPrices,
   hasPermission,
   SELF_APPROVAL_PERMISSION,
   SELF_APPROVAL_ROLE,
@@ -22,6 +23,15 @@ describe('authorization util', () => {
     // If this fails the permission can never be granted: provisioning seeds
     // from PERMISSION_CODES, so a code missing here reaches no tenant.
     expect(PERMISSION_CODES.has(SELF_APPROVAL_PERMISSION)).toBe(true);
+  });
+
+  it('shows prices to admins only', () => {
+    expect(canViewPrices(user({ isAdmin: true }))).toBe(true);
+    expect(canViewPrices(user({ viewPrices: true }))).toBe(true);
+    // Every /admin/auth/login token has this type, admin or not.
+    expect(canViewPrices(user({ isAdmin: false, type: 'admin' }))).toBe(false);
+    expect(canViewPrices(user({ roles: ['ADMIN'] }))).toBe(false);
+    expect(canViewPrices(undefined)).toBe(false);
   });
 
   it('grants a permission the user holds', () => {

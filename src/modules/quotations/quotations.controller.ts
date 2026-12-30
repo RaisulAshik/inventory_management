@@ -32,6 +32,7 @@ import { Response } from 'express';
 import { QuotationsService } from './quotations.service';
 import { Permissions } from '@common/decorators/permissions.decorator';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
+import { PriceVisibility } from '@common/decorators/price-visibility.decorator';
 import { ApiPaginatedResponse } from '@common/decorators/api-paginated-response.decorator';
 import { JwtPayload } from '@common/interfaces';
 import { CreateQuotationDto } from './dto/create-quotation.dto';
@@ -44,6 +45,8 @@ import { QuotationFilterDto } from './dto/quotation-filter.dto';
 
 @ApiTags('Quotations')
 @ApiBearerAuth()
+// Priced from the selling price, which everyone may see, so it can be sent back.
+@PriceVisibility({ keepInput: true })
 @Controller('quotations')
 export class QuotationsController {
   constructor(private readonly quotationsService: QuotationsService) {}

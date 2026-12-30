@@ -37,6 +37,7 @@ import { ProductResponseDto } from './dto/product-response.dto';
 import { BulkImportResultDto, ImportMode } from './dto/bulk-import.dto';
 import { Permissions } from '@common/decorators/permissions.decorator';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
+import { canViewPrices } from '@common/utils/authorization.util';
 import { ApiPaginatedResponse } from '@common/decorators/api-paginated-response.decorator';
 import { JwtPayload } from '@common/interfaces';
 
@@ -69,15 +70,25 @@ export class ProductsController {
     if (!file) {
       throw new BadRequestException('No file uploaded');
     }
-    return this.productsService.bulkImport(file, mode, currentUser.sub);
+    return this.productsService.bulkImport(
+      file,
+      mode,
+      currentUser.sub,
+      canViewPrices(currentUser),
+    );
   }
 
   @Get('import/template')
   @Permissions('products.read')
   @ApiOperation({ summary: 'Download product import template (XLSX)' })
   @ApiResponse({ status: 200, description: 'XLSX template file' })
-  async downloadTemplate(@Res() res: Response): Promise<void> {
-    const buffer = await this.productsService.downloadTemplate();
+  async downloadTemplate(
+    @CurrentUser() currentUser: JwtPayload,
+    @Res() res: Response,
+  ): Promise<void> {
+    const buffer = await this.productsService.downloadTemplate(
+      canViewPrices(currentUser),
+    );
     res.set({
       'Content-Type':
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -126,9 +137,14 @@ export class ProductsController {
   async exportProducts(
     @Query() filterDto: ProductFilterDto,
     @Query('format') format: 'csv' | 'xlsx' = 'xlsx',
+    @CurrentUser() currentUser: JwtPayload,
     @Res() res: Response,
   ): Promise<void> {
-    const buffer = await this.productsService.exportProducts(filterDto, format);
+    const buffer = await this.productsService.exportProducts(
+      filterDto,
+      format,
+      canViewPrices(currentUser),
+    );
     const isXlsx = format === 'xlsx';
     res.set({
       'Content-Type': isXlsx

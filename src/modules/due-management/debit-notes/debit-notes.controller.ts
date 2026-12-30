@@ -17,6 +17,7 @@ import {
 } from '@nestjs/swagger';
 import { Permissions } from '@common/decorators/permissions.decorator';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
+import { PriceVisibility } from '@common/decorators/price-visibility.decorator';
 import { JwtPayload } from '@common/interfaces';
 import { DebitNotesService } from './debit-notes.service';
 import {
@@ -28,6 +29,8 @@ import {
 
 @ApiTags('Debit Notes')
 @ApiBearerAuth()
+// The item DTO requires a unit price and there is nothing to default it from.
+@PriceVisibility({ keepInput: true })
 @Controller('debit-notes')
 export class DebitNotesController {
   constructor(private readonly debitNotesService: DebitNotesService) {}

@@ -24,6 +24,7 @@ import { PaginationDto } from '@common/dto/pagination.dto';
 import { PaginatedResult } from '@common/interfaces';
 import { paginate } from '@common/utils/pagination.util';
 import { getNextSequence } from '@common/utils/sequence.util';
+import { dropPrices, isPriceField } from '@common/utils/price-visibility.util';
 import { InventoryStock } from '@entities/tenant';
 import { UnitOfMeasure } from '@entities/tenant/inventory/unit-of-measure.entity';
 import { ProductCategory } from '@entities/tenant/inventory/product-category.entity';
@@ -632,6 +633,7 @@ export class ProductsService {
     file: Express.Multer.File,
     mode: ImportMode,
     userId: string,
+    includeCost = false,
   ): Promise<BulkImportResultDto> {
     const isXlsx =
       file.mimetype ===
@@ -645,6 +647,9 @@ export class ProductsService {
     if (rawRows.length === 0) {
       return { total: 0, success: 0, failed: 0, errors: [] };
     }
+
+    // Someone who cannot see costs must not overwrite them either.
+    if (!includeCost) dropPrices(rawRows);
 
     const dataSource = await this.tenantConnectionManager.getDataSource();
     const productRepo = await this.getProductRepository();
@@ -809,7 +814,12 @@ export class ProductsService {
       brandId,
       taxCategoryId,
       productType,
-      costPrice: this.toDecimal(firstRow.cost_price) ?? 0,
+      // No cost column at all leaves an existing product's cost alone; an empty
+      // cell under one still means 0.
+      costPrice:
+        firstRow.cost_price === undefined
+          ? undefined
+          : (this.toDecimal(firstRow.cost_price) ?? 0),
       sellingPrice: this.toDecimal(firstRow.selling_price) ?? 0,
       mrp: this.toDecimal(firstRow.mrp),
       minimumPrice: this.toDecimal(firstRow.minimum_price),
@@ -851,6 +861,7 @@ export class ProductsService {
         id: uuidv4(),
         sku: newSku,
         ...productData,
+        costPrice: productData.costPrice ?? 0,
       });
       const saved = await productRepo.save(product);
       productId = saved.id;
@@ -1053,6 +1064,7 @@ export class ProductsService {
   async exportProducts(
     filterDto: ProductFilterDto,
     format: 'csv' | 'xlsx',
+    includeCost = false,
   ): Promise<Buffer> {
     const productRepo = await this.getProductRepository();
 
@@ -1088,7 +1100,7 @@ export class ProductsService {
       uom: p.baseUom?.uomName ?? '',
       product_type: p.productType ?? '',
       hsn_code: p.hsnCode ?? '',
-      cost_price: p.costPrice ?? 0,
+      ...(includeCost && { cost_price: p.costPrice ?? 0 }),
       selling_price: p.sellingPrice ?? 0,
       mrp: p.mrp ?? '',
       minimum_price: p.minimumPrice ?? '',
@@ -1132,7 +1144,7 @@ export class ProductsService {
       uom: '',
       product_type: '',
       hsn_code: '',
-      cost_price: 0,
+      ...(includeCost && { cost_price: 0 }),
       selling_price: 0,
       mrp: '',
       minimum_price: '',
@@ -1169,7 +1181,7 @@ export class ProductsService {
 
   // ── Template Download ─────────────────────────────────────────────────────
 
-  async downloadTemplate(): Promise<Buffer> {
+  async downloadTemplate(includeCost = false): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Products');
 
@@ -1326,6 +1338,13 @@ export class ProductsService {
       '399',
       '0.25',
     ]);
+
+    if (!includeCost) {
+      // Right to left, so removing one column does not shift the next.
+      for (let i = headers.length; i > 0; i--) {
+        if (isPriceField(headers[i - 1])) sheet.spliceColumns(i, 1);
+      }
+    }
 
     const buffer = await workbook.xlsx.writeBuffer();
     return Buffer.from(buffer);
