@@ -55,7 +55,7 @@ export class SyncPermissionCatalogue1700000000012 implements MigrationInterface 
          SELECT UUID(), r.\`id\`, p.\`id\`
          FROM \`roles\` r
          JOIN \`permissions\` p ON p.\`permission_code\` IN (${placeholders})
-         WHERE r.\`role_code\` = ?`,
+         WHERE r.\`role_code\` = ? AND r.\`is_system\` = 1`,
         [...codes, roleCode],
       );
     }

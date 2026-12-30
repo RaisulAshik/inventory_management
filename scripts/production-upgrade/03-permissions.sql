@@ -293,19 +293,13 @@ SELECT UUID(), r.`id`, p.`id`
   CROSS JOIN `permissions` p
  WHERE r.`role_code` = 'ADMIN';
 
--- 2b. approvals.self is reserved to ADMIN; strip it from every other role.
-DELETE rp
-  FROM `role_permissions` rp
-  JOIN `permissions` p ON p.`id` = rp.`permission_id`
-  JOIN `roles` r       ON r.`id` = rp.`role_id`
- WHERE p.`permission_code` = 'approvals.self'
-   AND r.`role_code` <> 'ADMIN';
-
--- 3. MANAGER default grants (38)
+-- 3. MANAGER default grants (58)
 INSERT IGNORE INTO `role_permissions` (`id`, `role_id`, `permission_id`)
 SELECT UUID(), r.`id`, p.`id`
   FROM `roles` r
   JOIN `permissions` p ON p.`permission_code` IN (
+    'adjustments.approve',
+    'adjustments.read',
     'brands.create',
     'brands.read',
     'brands.update',
@@ -317,9 +311,16 @@ SELECT UUID(), r.`id`, p.`id`
     'customers.update',
     'dashboard.analytics',
     'dashboard.view',
+    'grn.approve',
+    'grn.qc',
+    'grn.read',
+    'hr.leave-requests.approve',
+    'hr.leave-types.read',
     'orders.create',
+    'orders.payment',
     'orders.read',
     'orders.update',
+    'payment-methods.read',
     'products.create',
     'products.read',
     'products.update',
@@ -327,12 +328,19 @@ SELECT UUID(), r.`id`, p.`id`
     'purchase-orders.create',
     'purchase-orders.read',
     'purchase-orders.update',
+    'purchase-returns.approve',
+    'purchase-returns.read',
     'quotations.create',
     'quotations.read',
     'quotations.update',
     'reports.inventory',
     'reports.purchase',
     'reports.sales',
+    'returns.approve',
+    'returns.read',
+    'returns.refund',
+    'returns.update',
+    'sales_orders.create',
     'settings.read',
     'stock.read',
     'stock.write',
@@ -343,11 +351,15 @@ SELECT UUID(), r.`id`, p.`id`
     'hr.employees.read',
     'hr.leave-requests.read',
     'hr.payroll.read',
+    'tax.read',
+    'transfers.approve',
+    'transfers.read',
+    'units.read',
     'warehouses.read'
   )
  WHERE r.`role_code` = 'MANAGER';
 
--- 3. SALES default grants (21)
+-- 3. SALES default grants (26)
 INSERT IGNORE INTO `role_permissions` (`id`, `role_id`, `permission_id`)
 SELECT UUID(), r.`id`, p.`id`
   FROM `roles` r
@@ -362,6 +374,7 @@ SELECT UUID(), r.`id`, p.`id`
     'orders.payment',
     'orders.read',
     'orders.update',
+    'payment-methods.read',
     'payments.create',
     'payments.read',
     'products.read',
@@ -372,11 +385,15 @@ SELECT UUID(), r.`id`, p.`id`
     'reports.sales',
     'returns.create',
     'returns.read',
-    'stock.read'
+    'sales_orders.create',
+    'stock.read',
+    'tax.read',
+    'units.read',
+    'warehouses.read'
   )
  WHERE r.`role_code` = 'SALES';
 
--- 3. PURCHASE default grants (16)
+-- 3. PURCHASE default grants (22)
 INSERT IGNORE INTO `role_permissions` (`id`, `role_id`, `permission_id`)
 SELECT UUID(), r.`id`, p.`id`
   FROM `roles` r
@@ -386,34 +403,45 @@ SELECT UUID(), r.`id`, p.`id`
     'dashboard.view',
     'grn.create',
     'grn.read',
+    'grn.update',
+    'locations.read',
     'products.read',
     'purchase-orders.create',
     'purchase-orders.read',
     'purchase-orders.update',
     'purchase-returns.create',
     'purchase-returns.read',
+    'purchase-returns.update',
     'reports.purchase',
     'stock.read',
     'suppliers.create',
     'suppliers.read',
-    'suppliers.update'
+    'suppliers.update',
+    'tax.read',
+    'units.read',
+    'warehouses.read'
   )
  WHERE r.`role_code` = 'PURCHASE';
 
--- 3. WAREHOUSE default grants (17)
+-- 3. WAREHOUSE default grants (24)
 INSERT IGNORE INTO `role_permissions` (`id`, `role_id`, `permission_id`)
 SELECT UUID(), r.`id`, p.`id`
   FROM `roles` r
   JOIN `permissions` p ON p.`permission_code` IN (
     'adjustments.create',
     'adjustments.read',
+    'adjustments.update',
+    'brands.read',
+    'categories.read',
     'dashboard.view',
     'grn.create',
     'grn.read',
+    'grn.update',
     'locations.create',
     'locations.read',
     'locations.update',
     'products.read',
+    'purchase-orders.read',
     'reports.inventory',
     'stock.read',
     'stock.write',
@@ -421,6 +449,8 @@ SELECT UUID(), r.`id`, p.`id`
     'transfers.read',
     'transfers.receive',
     'transfers.ship',
+    'transfers.update',
+    'units.read',
     'warehouses.read'
   )
  WHERE r.`role_code` = 'WAREHOUSE';

@@ -5,6 +5,7 @@ import { MysqlConnectionOptions } from 'typeorm/driver/mysql/MysqlConnectionOpti
 import { tenantUsersTableDdl } from '@database/tenant-users-table';
 import { LinkEmployeesToUsers1700000000017 } from '@database/migrations/tenant/1700000000017-LinkEmployeesToUsers';
 import { BaseCurrencyToBdt1700000000018 } from '@database/migrations/tenant/1700000000018-BaseCurrencyToBdt';
+import { CloseRolePermissionGaps1700000000019 } from '@database/migrations/tenant/1700000000019-CloseRolePermissionGaps';
 
 /**
  * Applies additive schema changes to every provisioned tenant, on startup.
@@ -26,7 +27,10 @@ import { BaseCurrencyToBdt1700000000018 } from '@database/migrations/tenant/1700
  *    record, so a login without one cannot be edited at all;
  *  - migration 018: BDT as the base currency. Once per tenant, every INR
  *    (and lower-case code) is corrected and the INR column defaults are
- *    repointed at BDT; documents print the stored code.
+ *    repointed at BDT; documents print the stored code;
+ *  - migration 019: the permissions the default roles were missing, and the
+ *    Accountant role. Once per tenant, so a permission an admin removes
+ *    afterwards stays removed.
  *
  * Runs over the master connection: the tenant schemas are on the same server,
  * and this is the connection provisioning already uses to build them. Each
@@ -74,6 +78,9 @@ export class TenantSchemaBootstrap implements OnApplicationBootstrap {
       );
       await this.attempt(databaseName, 'BDT as the base currency', () =>
         this.baseCurrencyToBdt(databaseName),
+      );
+      await this.attempt(databaseName, 'the default role permissions', () =>
+        this.closeRolePermissionGaps(databaseName),
       );
     }
   }
@@ -165,6 +172,30 @@ export class TenantSchemaBootstrap implements OnApplicationBootstrap {
       await new BaseCurrencyToBdt1700000000018().up(runner);
       this.logger.log(
         `${databaseName}: base currency set to BDT; INR records relabelled`,
+      );
+    });
+  }
+
+  /**
+   * Migration 019, applied in place, all or nothing: the Accountant role it
+   * creates is what marks a tenant as done, so the role must never be there
+   * without the grants.
+   */
+  private async closeRolePermissionGaps(databaseName: string): Promise<void> {
+    await this.onTenant(databaseName, async (runner) => {
+      const migration = new CloseRolePermissionGaps1700000000019();
+      if (await migration.isApplied(runner)) return;
+
+      await runner.startTransaction();
+      try {
+        await migration.up(runner);
+        await runner.commitTransaction();
+      } catch (error) {
+        await runner.rollbackTransaction();
+        throw error;
+      }
+      this.logger.log(
+        `${databaseName}: default role permissions updated, Accountant role added`,
       );
     });
   }

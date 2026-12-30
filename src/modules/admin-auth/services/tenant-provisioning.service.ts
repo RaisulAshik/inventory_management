@@ -3959,6 +3959,7 @@ export class TenantProvisioningService {
       const salesRoleId = this.generateUUID();
       const purchaseRoleId = this.generateUUID();
       const warehouseRoleId = this.generateUUID();
+      const accountantRoleId = this.generateUUID();
 
       await queryRunner.query(`
         INSERT INTO roles (id, role_code, role_name, description, is_system, is_active)
@@ -3967,7 +3968,8 @@ export class TenantProvisioningService {
           ('${managerRoleId}', 'MANAGER', 'Manager', 'Management level access', 1, 1),
           ('${salesRoleId}', 'SALES', 'Sales User', 'Sales operations', 1, 1),
           ('${purchaseRoleId}', 'PURCHASE', 'Purchase User', 'Purchase operations', 1, 1),
-          ('${warehouseRoleId}', 'WAREHOUSE', 'Warehouse User', 'Warehouse operations', 1, 1)
+          ('${warehouseRoleId}', 'WAREHOUSE', 'Warehouse User', 'Warehouse operations', 1, 1),
+          ('${accountantRoleId}', 'ACCOUNTANT', 'Accountant', 'Customer collections and supplier payments', 1, 1)
       `);
 
       // Seed the permission catalogue. The list itself lives in
@@ -4002,6 +4004,7 @@ export class TenantProvisioningService {
         SALES: salesRoleId,
         PURCHASE: purchaseRoleId,
         WAREHOUSE: warehouseRoleId,
+        ACCOUNTANT: accountantRoleId,
       };
 
       for (const [roleCode, codes] of Object.entries(ROLE_PERMISSIONS)) {

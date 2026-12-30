@@ -1,9 +1,10 @@
 import { DataSource } from 'typeorm';
 import { LinkEmployeesToUsers1700000000017 } from '@database/migrations/tenant/1700000000017-LinkEmployeesToUsers';
 import { BaseCurrencyToBdt1700000000018 } from '@database/migrations/tenant/1700000000018-BaseCurrencyToBdt';
+import { CloseRolePermissionGaps1700000000019 } from '@database/migrations/tenant/1700000000019-CloseRolePermissionGaps';
 import { TenantSchemaBootstrap } from './tenant-schema.bootstrap';
 
-// Migrations 017 and 018 run on their own tenant connections; stand those and
+// Migrations 017 to 019 run on their own tenant connections; stand those and
 // the migrations in, so no test opens a real connection.
 jest.mock('typeorm', () => ({
   ...jest.requireActual('typeorm'),
@@ -17,16 +18,30 @@ jest.mock(
   '@database/migrations/tenant/1700000000018-BaseCurrencyToBdt',
   () => ({ BaseCurrencyToBdt1700000000018: jest.fn() }),
 );
+jest.mock(
+  '@database/migrations/tenant/1700000000019-CloseRolePermissionGaps',
+  () => ({ CloseRolePermissionGaps1700000000019: jest.fn() }),
+);
 
 const tenantConnections: Array<{ database: string; released: boolean; destroyed: boolean }> = [];
 let migrationUp: jest.Mock;
 let currencyUp: jest.Mock;
+let rolesUp: jest.Mock;
+/** Whether tenants already have the role grants of migration 019. */
+let rolesApplied = true;
+let transactions: string[] = [];
 /** How many currency columns a tenant still defaults to INR. */
 let inrDefaults = 0;
 
 beforeEach(() => {
   tenantConnections.length = 0;
   inrDefaults = 0;
+  rolesApplied = true;
+  transactions = [];
+  rolesUp = jest.fn().mockResolvedValue(undefined);
+  (CloseRolePermissionGaps1700000000019 as unknown as jest.Mock).mockImplementation(
+    () => ({ up: rolesUp, isApplied: () => Promise.resolve(rolesApplied) }),
+  );
   migrationUp = jest.fn().mockResolvedValue(undefined);
   currencyUp = jest.fn().mockResolvedValue(undefined);
   (LinkEmployeesToUsers1700000000017 as unknown as jest.Mock).mockImplementation(
@@ -40,6 +55,9 @@ beforeEach(() => {
     tenantConnections.push(record);
     const runner = {
       hasTable: jest.fn().mockResolvedValue(true),
+      startTransaction: () => Promise.resolve(transactions.push('start')),
+      commitTransaction: () => Promise.resolve(transactions.push('commit')),
+      rollbackTransaction: () => Promise.resolve(transactions.push('rollback')),
       query: jest.fn((sql: string) =>
         Promise.resolve([{ n: sql.includes("COLUMN_DEFAULT = 'INR'") ? inrDefaults : 0 }]),
       ),
@@ -190,6 +208,32 @@ describe('TenantSchemaBootstrap', () => {
 
     expect(currencyUp).not.toHaveBeenCalled();
     expect(tenantConnections.every((c) => c.released && c.destroyed)).toBe(true);
+  });
+
+  it('updates the default roles once, in a transaction', async () => {
+    rolesApplied = false;
+    const { bootstrap } = makeBootstrap({ tenants: [tenant(1)] });
+    await bootstrap.onApplicationBootstrap();
+
+    expect(rolesUp).toHaveBeenCalledTimes(1);
+    expect(transactions).toEqual(['start', 'commit']);
+  });
+
+  // Rerunning would hand back whatever an admin has since taken away.
+  it('leaves the roles alone once they have been updated', async () => {
+    const { bootstrap } = makeBootstrap({ tenants: [tenant(1)] });
+    await bootstrap.onApplicationBootstrap();
+
+    expect(rolesUp).not.toHaveBeenCalled();
+  });
+
+  it('undoes a role update that fails, and still starts', async () => {
+    rolesApplied = false;
+    rolesUp.mockRejectedValue(new Error('insert failed'));
+    const { bootstrap } = makeBootstrap({ tenants: [tenant(1)] });
+
+    await expect(bootstrap.onApplicationBootstrap()).resolves.toBeUndefined();
+    expect(transactions).toEqual(['start', 'rollback']);
   });
 
   it('carries on to the next tenant when migration 017 fails on one', async () => {

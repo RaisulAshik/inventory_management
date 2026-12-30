@@ -1,4 +1,8 @@
-import { PERMISSIONS, PERMISSION_CODES } from './permissions';
+import {
+  PERMISSIONS,
+  PERMISSION_CODES,
+  ROLE_PERMISSIONS,
+} from './permissions';
 
 /**
  * Shape rules for the catalogue itself.
@@ -40,5 +44,40 @@ describe('permission catalogue shape', () => {
 
   it('keeps PERMISSION_CODES in step with PERMISSIONS', () => {
     expect(PERMISSION_CODES.size).toBe(PERMISSIONS.length);
+  });
+});
+
+describe('default role grants', () => {
+  it('grants only codes that exist, each once', () => {
+    // Seeding skips an unknown code without a word, so a typo here would
+    // leave the role quietly short of a permission.
+    for (const [role, codes] of Object.entries(ROLE_PERMISSIONS)) {
+      expect({
+        role,
+        unknown: codes.filter((c) => !PERMISSION_CODES.has(c)),
+      }).toEqual({ role, unknown: [] });
+      expect(new Set(codes).size).toBe(codes.length);
+    }
+  });
+
+  it('never lets the accountant approve what they raise', () => {
+    expect(
+      ROLE_PERMISSIONS.ACCOUNTANT.filter((c) => c.endsWith('.approve')),
+    ).toEqual([]);
+  });
+
+  it('keeps approval of stock and purchasing documents with the manager', () => {
+    for (const code of [
+      'adjustments.approve',
+      'grn.approve',
+      'purchase-returns.approve',
+      'returns.approve',
+      'transfers.approve',
+    ]) {
+      const holders = Object.keys(ROLE_PERMISSIONS).filter((role) =>
+        ROLE_PERMISSIONS[role].includes(code),
+      );
+      expect({ code, holders }).toEqual({ code, holders: ['MANAGER'] });
+    }
   });
 });
