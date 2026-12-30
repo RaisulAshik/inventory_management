@@ -11,6 +11,7 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DeepPartial, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
+import { createHash, randomBytes } from 'node:crypto';
 import { TenantUser } from '../../entities/master/tenant-user.entity';
 import { Tenant } from '../../entities/master/tenant.entity';
 import { TenantDatabase } from '../../entities/master/tenant-database.entity';
@@ -19,6 +20,7 @@ import { AdminRegisterDto } from './dto/admin-register.dto';
 import { ConfigService } from '@nestjs/config';
 import { TenantProvisioningService } from './services/tenant-provisioning.service';
 import { TenantStatus } from '@/common/enums';
+import { isPlatformAdmin } from '@common/utils/authorization.util';
 
 export interface AdminJwtPayload {
   sub: string;
@@ -28,6 +30,8 @@ export interface AdminJwtPayload {
   tenantDatabase: string;
   isAdmin: boolean;
   type: 'admin';
+  /** For the client's menus only. The server checks the user id itself. */
+  isPlatformAdmin?: true;
 }
 
 export interface AdminLoginResponse {
@@ -206,6 +210,9 @@ export class AdminAuthService {
       tenantDatabase: tenantDatabase.databaseName,
       isAdmin: user.isAdmin,
       type: 'admin',
+      ...(isPlatformAdmin(user.id, this.configService) && {
+        isPlatformAdmin: true,
+      }),
     };
 
     const [accessToken, refreshToken] = await Promise.all([
@@ -541,17 +548,24 @@ export class AdminAuthService {
       return; // Don't reveal if email exists
     }
 
-    const resetToken = await bcrypt.hash(Date.now().toString(), 10);
-    user.passwordResetToken = resetToken;
+    const resetToken = randomBytes(32).toString('hex');
+    user.passwordResetToken = this.hashResetToken(resetToken);
     user.passwordResetExpires = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
     await this.tenantUserRepository.save(user);
 
-    // TODO: Send email with reset link
+    // TODO: Email a link carrying resetToken. Until then nobody can receive
+    // one, so no password can be reset this way. Never log or return it.
     this.logger.log(`Password reset requested for: ${email}`);
   }
 
+  private hashResetToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  }
+
   /**
-   * Reset password
+   * Reset password. The token works once, for an hour, for the account it was
+   * issued to. Every failure reads the same, so it reveals nothing about
+   * which accounts exist.
    */
   async resetPassword(
     email: string,
@@ -562,17 +576,18 @@ export class AdminAuthService {
       where: { email: email.toLowerCase() },
     });
 
-    if (!user || !user.passwordResetToken || !user.passwordResetExpires) {
-      throw new BadRequestException('Invalid reset request');
-    }
-
-    if (new Date() > user.passwordResetExpires) {
-      throw new BadRequestException('Password reset token has expired');
+    if (
+      !user?.passwordResetToken ||
+      !user.passwordResetExpires ||
+      user.passwordResetToken !== this.hashResetToken(token) ||
+      new Date() > user.passwordResetExpires
+    ) {
+      throw new BadRequestException('Invalid or expired reset token');
     }
 
     user.passwordHash = await bcrypt.hash(newPassword, 10);
-    //user.passwordResetToken = null;
-    // user.passwordResetExpires = null;
+    user.passwordResetToken = null;
+    user.passwordResetExpires = null;
     user.failedLoginAttempts = 0;
     user.lockedUntil = null;
     await this.tenantUserRepository.save(user);

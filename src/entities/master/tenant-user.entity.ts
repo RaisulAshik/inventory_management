@@ -78,11 +78,17 @@ export class TenantUser {
   isActive: boolean;
 
   // NEW: Added missing reset token fields
-  @Column({ name: 'password_reset_token', length: 255, nullable: true })
-  passwordResetToken: string;
+  /** SHA-256 of the token, never the token itself. */
+  @Column({
+    name: 'password_reset_token',
+    type: 'varchar',
+    length: 255,
+    nullable: true,
+  })
+  passwordResetToken: string | null;
 
   @Column({ name: 'password_reset_expires', type: 'timestamp', nullable: true })
-  passwordResetExpires: Date;
+  passwordResetExpires: Date | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

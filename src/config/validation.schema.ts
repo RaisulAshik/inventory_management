@@ -12,6 +12,9 @@ export const validationSchema = Joi.object({
   JWT_EXPIRES_IN: Joi.string().default('1d'),
   JWT_REFRESH_EXPIRES_IN: Joi.string().default('7d'),
 
+  // The one user (tenant_users.id) who may manage all companies
+  PLATFORM_ADMIN_USER_ID: Joi.string().uuid().allow('').optional(),
+
   // Master Database
   MASTER_DB_HOST: Joi.string().default('localhost'),
   MASTER_DB_PORT: Joi.number().default(3306),

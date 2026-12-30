@@ -9,9 +9,11 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
+import { isControlPlanePermission } from '@common/constants/permissions';
 import { PERMISSIONS_KEY } from '@common/decorators/permissions.decorator';
 import { IS_PUBLIC_KEY } from '@common/decorators/public.decorator';
 import { JwtPayload } from '@common/interfaces';
+import { isPlatformAdmin } from '@common/utils/authorization.util';
 import { TenantConnectionManager } from '@database/tenant-connection.manager';
 
 @Injectable() // singleton: TenantConnectionManager is request-scoped, so use its statics
@@ -53,10 +55,15 @@ export class PermissionsGuard implements CanActivate {
 
     const user = request.user as JwtPayload;
 
+    // /master routes manage every company, so a company's own admin has no
+    // business there: they belong to the one account named in the config.
+    if (requiredPermissions.some(isControlPlanePermission)) {
+      if (isPlatformAdmin(user.sub, this.configService)) return true;
+      throw new ForbiddenException('Access denied: Platform admin only');
+    }
+
     // Only `isAdmin` bypasses. `type: 'admin'` must not: /admin/auth/login
     // stamps it on every token it issues, whoever is logging in.
-    // Read from the validated JWT, not request.tenantContext, which is
-    // undefined on /master routes because TenantMiddleware skips them.
     if (user.isAdmin === true) {
       return true;
     }
@@ -95,7 +102,6 @@ export class PermissionsGuard implements CanActivate {
     userId: string,
     tenantDatabase: string | undefined,
   ): Promise<{ roles: string[]; permissions: string[] }> {
-    // No tenant on /master routes. Those are for admins, handled above.
     if (!tenantDatabase) return { roles: [], permissions: [] };
 
     let rows: Array<{ roleCode: string; permissionCode: string | null }>;

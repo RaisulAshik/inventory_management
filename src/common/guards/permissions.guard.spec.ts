@@ -21,9 +21,15 @@ import { JwtStrategy } from '@modules/auth/strategies/jwt.strategy';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { PermissionsGuard } from './permissions.guard';
 
+const PLATFORM_ID = '6f1c2d3e-0000-4000-8000-00000000000a';
+let platformId: string | undefined;
+
 const config = {
-  get: (key: string, fallback?: unknown) =>
-    key === 'jwt.secret' ? 'test-secret' : fallback,
+  get: (key: string, fallback?: unknown) => {
+    if (key === 'jwt.secret') return 'test-secret';
+    if (key === 'PLATFORM_ADMIN_USER_ID') return platformId;
+    return fallback;
+  },
 };
 
 @Controller()
@@ -89,7 +95,7 @@ describe('PermissionsGuard', () => {
     );
 
   /** A token exactly as /admin/auth/login, the app's only login, issues it. */
-  const loginToken = async (isAdmin: boolean) => {
+  const loginToken = async (isAdmin: boolean, id = 'u1') => {
     const service = new AdminAuthService(
       null as never,
       null as never,
@@ -99,7 +105,7 @@ describe('PermissionsGuard', () => {
       null as never,
     );
     const { accessToken } = await service.generateTokens(
-      { id: 'u1', email: 'u@example.com', isAdmin } as never,
+      { id, email: 'u@example.com', isAdmin } as never,
       { id: 't1', tenantCode: 'A' } as never,
       { databaseName: 'db_a' } as never,
     );
@@ -123,6 +129,7 @@ describe('PermissionsGuard', () => {
   afterAll(() => app.close());
 
   beforeEach(() => {
+    platformId = PLATFORM_ID;
     query = jest.fn().mockResolvedValue([]);
     connect = jest
       .spyOn(TenantConnectionManager, 'connect')
@@ -181,13 +188,49 @@ describe('PermissionsGuard', () => {
 
   it('lets an admin through without a lookup', async () => {
     await get('/orders', await loginToken(true)).expect(200);
-    await get('/master/tenants', await loginToken(true)).expect(200);
     expect(connect).not.toHaveBeenCalled();
   });
 
-  it('keeps everyone else out of /master, whatever their role', async () => {
-    grant('ADMIN', 'orders.read', 'master.tenants.read');
-    await get('/master/tenants', await loginToken(false)).expect(403);
+  describe('/master routes, which manage every company', () => {
+    it('admit the one configured account', async () => {
+      const token = await loginToken(true, PLATFORM_ID);
+      await get('/master/tenants', token).expect(200);
+      expect(jwt.decode(token)).toMatchObject({ isPlatformAdmin: true });
+    });
+
+    it("refuse a company's own admin", async () => {
+      const token = await loginToken(true);
+      await get('/master/tenants', token).expect(403);
+      expect(jwt.decode(token)).not.toHaveProperty('isPlatformAdmin');
+    });
+
+    it('refuse everyone else, whatever their role', async () => {
+      grant('ADMIN', 'orders.read', 'master.tenants.read');
+      await get('/master/tenants', await loginToken(false)).expect(403);
+    });
+
+    it('go by the user id, not by what the token claims', async () => {
+      const token = jwt.sign({
+        sub: 'u1',
+        email: 'u@example.com',
+        tenantId: 't1',
+        isAdmin: true,
+        type: 'admin',
+        isPlatformAdmin: true,
+      });
+      await get('/master/tenants', token).expect(403);
+    });
+
+    it.each([undefined, ''])(
+      'refuse everyone while no account is configured (%p)',
+      async (unset) => {
+        platformId = unset;
+        await get(
+          '/master/tenants',
+          await loginToken(true, PLATFORM_ID),
+        ).expect(403);
+      },
+    );
   });
 
   it.each([

@@ -1,3 +1,4 @@
+import { ConfigService } from '@nestjs/config';
 import { JwtPayload } from '@common/interfaces';
 
 /**
@@ -13,6 +14,21 @@ export const SELF_APPROVAL_PERMISSION = 'approvals.self';
 
 /** The only tenant role that may hold SELF_APPROVAL_PERMISSION. */
 export const SELF_APPROVAL_ROLE = 'ADMIN';
+
+/**
+ * Whether this is the account that runs the platform, the only one allowed to
+ * manage companies, plans and subscriptions.
+ *
+ * Named by user id rather than email: anyone can register a company, and an
+ * email can be changed or claimed. With no id configured, nobody qualifies.
+ */
+export function isPlatformAdmin(
+  userId: string,
+  config: Pick<ConfigService, 'get'>,
+): boolean {
+  const id = config.get<string>('PLATFORM_ADMIN_USER_ID');
+  return !!id && id.toLowerCase() === userId.toLowerCase();
+}
 
 /**
  * Whether the caller holds a permission.

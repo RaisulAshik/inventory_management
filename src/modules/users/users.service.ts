@@ -275,8 +275,14 @@ export class UsersService {
     return page;
   }
 
+  /**
+   * A user of the current company. The master table holds every company's
+   * users, so an id from another one must read as not found.
+   */
   async findById(id: string): Promise<TenantUser> {
-    const user = await this.tenantUserRepository.findOne({ where: { id } });
+    const user = await this.tenantUserRepository.findOne({
+      where: { id, tenantId: this.currentTenantId() },
+    });
 
     if (!user) {
       throw new NotFoundException(`User with ID ${id} not found`);

@@ -36,7 +36,9 @@ export class AuthService {
   ): Promise<TenantUser | null> {
     const user = await this.usersService.findByEmail(email);
 
-    if (!user) {
+    // The company comes from a request header. Without this, anyone could sign
+    // in to a company that is not theirs by naming it.
+    if (!user || user.tenantId !== this.tenantConnectionManager.getTenantId()) {
       return null;
     }
 
