@@ -17,8 +17,9 @@ export const SELF_APPROVAL_ROLE = 'ADMIN';
 /**
  * Whether the caller holds a permission.
  *
- * Mirrors PermissionsGuard, including its platform-admin bypass, so a check
- * made here agrees with the one made at the route. Guard checks protect the
+ * Mirrors PermissionsGuard, including its admin bypass, so a check made here
+ * agrees with the one made at the route. PermissionsGuard fills in the user's
+ * permissions, so this only works on routes with @Permissions(). Guard checks protect the
  * endpoint; this is for business rules that vary by permission *inside* a
  * handler, which a guard cannot express.
  */
@@ -27,17 +28,16 @@ export function hasPermission(
   code: string,
 ): boolean {
   if (!user) return false;
-  if (user.isAdmin === true || user.type === 'admin') return true;
+  if (user.isAdmin === true) return true;
   return (user.permissions ?? []).includes(code);
 }
 
 /**
  * Whether the caller may see cost and unit prices. Admins only.
  *
- * Deliberately not `type === 'admin'`, which the checks around this one do
- * accept: /admin/auth/login stamps that on every token it issues, including
- * ones for users who are not admins. `viewPrices` is how /auth/login marks an
- * admin, since its tokens carry no `isAdmin`.
+ * Never `type === 'admin'`: /admin/auth/login stamps that on every token it
+ * issues, including ones for users who are not admins. `viewPrices` is how
+ * /auth/login marks an admin, since its tokens carry no `isAdmin`.
  */
 export function canViewPrices(user: JwtPayload | undefined): boolean {
   return user?.isAdmin === true || user?.viewPrices === true;
@@ -49,12 +49,12 @@ export function canViewPrices(user: JwtPayload | undefined): boolean {
  * Passed into the approval services, which default it to `false` — so a caller
  * that does not supply it gets the segregation-of-duties rule enforced.
  *
- * A platform admin passes outright; a tenant user needs both the ADMIN role
+ * An admin (`isAdmin`) passes outright; a tenant user needs both the ADMIN role
  * and the permission.
  */
 export function canSelfApprove(user: JwtPayload | undefined): boolean {
   if (!user) return false;
-  if (user.isAdmin === true || user.type === 'admin') return true;
+  if (user.isAdmin === true) return true;
   return (
     (user.roles ?? []).includes(SELF_APPROVAL_ROLE) &&
     hasPermission(user, SELF_APPROVAL_PERMISSION)

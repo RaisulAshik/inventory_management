@@ -46,13 +46,17 @@ describe('authorization util', () => {
     ).toBe(false);
   });
 
-  it('lets a platform-admin token through, mirroring PermissionsGuard', () => {
+  it('lets an admin through, mirroring PermissionsGuard', () => {
     expect(hasPermission(user({ isAdmin: true }), 'anything.at.all')).toBe(
       true,
     );
-    expect(hasPermission(user({ type: 'admin' }), 'anything.at.all')).toBe(
-      true,
-    );
+  });
+
+  it("does not take type 'admin' for an admin", () => {
+    // Every /admin/auth/login token has this type, admin or not.
+    const ordinary = user({ isAdmin: false, type: 'admin' });
+    expect(hasPermission(ordinary, 'anything.at.all')).toBe(false);
+    expect(canSelfApprove(ordinary)).toBe(false);
   });
 
   it('refuses an absent user rather than defaulting open', () => {

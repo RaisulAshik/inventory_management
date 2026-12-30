@@ -14,7 +14,8 @@ export interface JwtPayload {
   permissions: string[];
   iat?: number;
   exp?: number;
-  // Present only on admin-issued tokens (admin/auth/login)
+  // Present only on admin/auth/login tokens. `type` is 'admin' on all of them,
+  // whoever logged in, so it says nothing about rights. Check `isAdmin`.
   isAdmin?: boolean;
   type?: string;
   /**

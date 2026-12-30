@@ -15,6 +15,7 @@ interface TenantRequest extends Request {
 @Injectable({ scope: Scope.REQUEST })
 export class TenantConnectionManager implements OnModuleDestroy {
   private static connectionPool: Map<string, DataSource> = new Map();
+  private static opening: Map<string, Promise<DataSource>> = new Map();
   private currentDataSource: DataSource | null = null;
 
   constructor(
@@ -40,29 +41,53 @@ export class TenantConnectionManager implements OnModuleDestroy {
       throw new Error('Tenant database not set in request context');
     }
 
-    // Check if connection exists in pool
-    if (TenantConnectionManager.connectionPool.has(tenantDatabase)) {
-      const existingConnection =
-        TenantConnectionManager.connectionPool.get(tenantDatabase);
-      if (existingConnection?.isInitialized) {
-        this.currentDataSource = existingConnection;
-        return existingConnection;
-      }
-    }
+    this.currentDataSource = await TenantConnectionManager.connect(
+      tenantDatabase,
+      this.configService,
+    );
+    return this.currentDataSource;
+  }
 
-    // Create new connection
+  /**
+   * Get the pooled DataSource for a tenant database, opening it if needed.
+   * Static so singleton guards can use it.
+   *
+   * Callers that arrive while it is still opening share the one attempt.
+   * Each opening its own would leave all but the last connected but unused.
+   */
+  static async connect(
+    databaseName: string,
+    config: ConfigService,
+  ): Promise<DataSource> {
+    const pooled = TenantConnectionManager.getPooledDataSource(databaseName);
+    if (pooled) return pooled;
+
+    let opening = TenantConnectionManager.opening.get(databaseName);
+    if (!opening) {
+      opening = TenantConnectionManager.open(databaseName, config).finally(() =>
+        TenantConnectionManager.opening.delete(databaseName),
+      );
+      TenantConnectionManager.opening.set(databaseName, opening);
+    }
+    return opening;
+  }
+
+  private static async open(
+    databaseName: string,
+    config: ConfigService,
+  ): Promise<DataSource> {
     const dataSource = new DataSource({
       type: 'mysql',
-      host: this.configService.get<string>('TENANT_DB_HOST', 'localhost'),
-      port: this.configService.get<number>('TENANT_DB_PORT', 3306),
-      username: this.configService.get<string>('TENANT_DB_USERNAME', 'root'),
-      password: this.configService.get<string>('TENANT_DB_PASSWORD', ''),
-      database: tenantDatabase,
+      host: config.get<string>('TENANT_DB_HOST', 'localhost'),
+      port: config.get<number>('TENANT_DB_PORT', 3306),
+      username: config.get<string>('TENANT_DB_USERNAME', 'root'),
+      password: config.get<string>('TENANT_DB_PASSWORD', ''),
+      database: databaseName,
       entities: Object.values(TenantEntities).filter(
         (entity) => typeof entity === 'function',
       ),
       synchronize: false,
-      logging: this.configService.get<string>('NODE_ENV') === 'development',
+      logging: config.get<string>('NODE_ENV') === 'development',
       timezone: '+06:00',
       charset: 'utf8mb4',
       connectTimeout: 20000,
@@ -75,11 +100,7 @@ export class TenantConnectionManager implements OnModuleDestroy {
     });
 
     await dataSource.initialize();
-
-    // Store in pool
-    TenantConnectionManager.connectionPool.set(tenantDatabase, dataSource);
-    this.currentDataSource = dataSource;
-
+    TenantConnectionManager.connectionPool.set(databaseName, dataSource);
     return dataSource;
   }
 

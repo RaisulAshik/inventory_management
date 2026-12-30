@@ -79,7 +79,7 @@ export class AuthService {
 
     // Roles with the permissions each carries, for the client to render menus
     // and gate actions from. `roleCodes` and `permissions` stay as flat arrays
-    // because that is what the JWT carries and what PermissionsGuard checks.
+    // because that is what the JWT carries. PermissionsGuard looks them up itself.
     const roleDetails = await this.usersService.getUserRolesDetailed(user.id);
     const roles = roleDetails.map((r) => r.roleCode);
     const permissions = [

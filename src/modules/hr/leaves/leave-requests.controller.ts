@@ -24,7 +24,10 @@ import { CurrentUser } from '@common/decorators/current-user.decorator';
 import { JwtPayload } from '@common/interfaces';
 import { LeaveRequestStatus } from '@common/enums';
 import { Permissions } from '@common/decorators/permissions.decorator';
-import { canSelfApprove } from '@common/utils/authorization.util';
+import {
+  canSelfApprove,
+  hasPermission,
+} from '@common/utils/authorization.util';
 
 @ApiTags('HR - Leave Requests')
 @ApiBearerAuth()
@@ -105,9 +108,7 @@ export class LeaveRequestsController {
   ) {
     // Holding the approve permission means acting for HR, who may withdraw
     // anyone's request; everyone else may only withdraw their own.
-    const canManage = (user.permissions ?? []).includes(
-      'hr.leave-requests.approve',
-    );
+    const canManage = hasPermission(user, 'hr.leave-requests.approve');
     return this.service.cancel(id, user.sub, canManage);
   }
 

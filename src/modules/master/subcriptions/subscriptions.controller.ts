@@ -112,6 +112,7 @@ export class SubscriptionsController {
   }
 
   @Patch(':id/change-plan')
+  @Permissions('master.subscriptions.update')
   async changePlan(
     @Param('id') id: string,
     @Body() dto: ChangePlanDto,
