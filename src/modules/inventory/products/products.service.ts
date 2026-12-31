@@ -633,7 +633,7 @@ export class ProductsService {
     file: Express.Multer.File,
     mode: ImportMode,
     userId: string,
-    includeCost = false,
+    includePrices = false,
   ): Promise<BulkImportResultDto> {
     const isXlsx =
       file.mimetype ===
@@ -648,8 +648,8 @@ export class ProductsService {
       return { total: 0, success: 0, failed: 0, errors: [] };
     }
 
-    // Someone who cannot see costs must not overwrite them either.
-    if (!includeCost) dropPrices(rawRows);
+    // Someone who cannot see prices must not overwrite them either.
+    if (!includePrices) dropPrices(rawRows);
 
     const dataSource = await this.tenantConnectionManager.getDataSource();
     const productRepo = await this.getProductRepository();
@@ -814,13 +814,16 @@ export class ProductsService {
       brandId,
       taxCategoryId,
       productType,
-      // No cost column at all leaves an existing product's cost alone; an empty
-      // cell under one still means 0.
+      // No price column at all leaves an existing product's price alone; an
+      // empty cell under one still means 0.
       costPrice:
         firstRow.cost_price === undefined
           ? undefined
           : (this.toDecimal(firstRow.cost_price) ?? 0),
-      sellingPrice: this.toDecimal(firstRow.selling_price) ?? 0,
+      sellingPrice:
+        firstRow.selling_price === undefined
+          ? undefined
+          : (this.toDecimal(firstRow.selling_price) ?? 0),
       mrp: this.toDecimal(firstRow.mrp),
       minimumPrice: this.toDecimal(firstRow.minimum_price),
       wholesalePrice: this.toDecimal(firstRow.wholesale_price),
@@ -862,6 +865,7 @@ export class ProductsService {
         sku: newSku,
         ...productData,
         costPrice: productData.costPrice ?? 0,
+        sellingPrice: productData.sellingPrice ?? 0,
       });
       const saved = await productRepo.save(product);
       productId = saved.id;
@@ -1064,7 +1068,7 @@ export class ProductsService {
   async exportProducts(
     filterDto: ProductFilterDto,
     format: 'csv' | 'xlsx',
-    includeCost = false,
+    includePrices = false,
   ): Promise<Buffer> {
     const productRepo = await this.getProductRepository();
 
@@ -1100,11 +1104,13 @@ export class ProductsService {
       uom: p.baseUom?.uomName ?? '',
       product_type: p.productType ?? '',
       hsn_code: p.hsnCode ?? '',
-      ...(includeCost && { cost_price: p.costPrice ?? 0 }),
-      selling_price: p.sellingPrice ?? 0,
-      mrp: p.mrp ?? '',
-      minimum_price: p.minimumPrice ?? '',
-      wholesale_price: p.wholesalePrice ?? '',
+      ...(includePrices && {
+        cost_price: p.costPrice ?? 0,
+        selling_price: p.sellingPrice ?? 0,
+        mrp: p.mrp ?? '',
+        minimum_price: p.minimumPrice ?? '',
+        wholesale_price: p.wholesalePrice ?? '',
+      }),
       reorder_level: p.reorderLevel ?? 0,
       reorder_quantity: p.reorderQuantity ?? 0,
       is_stockable: p.isStockable ? 'true' : 'false',
@@ -1144,11 +1150,13 @@ export class ProductsService {
       uom: '',
       product_type: '',
       hsn_code: '',
-      ...(includeCost && { cost_price: 0 }),
-      selling_price: 0,
-      mrp: '',
-      minimum_price: '',
-      wholesale_price: '',
+      ...(includePrices && {
+        cost_price: 0,
+        selling_price: 0,
+        mrp: '',
+        minimum_price: '',
+        wholesale_price: '',
+      }),
       reorder_level: 0,
       reorder_quantity: 0,
       is_stockable: '',
@@ -1181,7 +1189,7 @@ export class ProductsService {
 
   // ── Template Download ─────────────────────────────────────────────────────
 
-  async downloadTemplate(includeCost = false): Promise<Buffer> {
+  async downloadTemplate(includePrices = false): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Products');
 
@@ -1339,7 +1347,7 @@ export class ProductsService {
       '0.25',
     ]);
 
-    if (!includeCost) {
+    if (!includePrices) {
       // Right to left, so removing one column does not shift the next.
       for (let i = headers.length; i > 0; i--) {
         if (isPriceField(headers[i - 1])) sheet.spliceColumns(i, 1);

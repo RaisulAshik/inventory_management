@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { AuthService } from './auth/auth.service';
 import { GrnService } from './purchasing/grn/grn.service';
 import { PurchaseReturnsService } from './purchasing/purchase-returns/purchase-returns.service';
+import { OrdersService } from './sales/orders/orders.service';
 import { QuotationsService } from './quotations/quotations.service';
 import { AdjustmentsService } from './warehouse/adjustments/adjustments.service';
 import { StockService } from './warehouse/stock/stock.service';
@@ -30,6 +31,7 @@ function database(rows: Record<string, any> = {}) {
     find: async () => [rows[entity.name] ?? []].flat(),
     findOne: async () => [rows[entity.name] ?? null].flat()[0],
     delete: async () => undefined,
+    update: async () => undefined,
     createQueryBuilder: () => {
       const qb: any = {
         getRawOne: async () => ({ total: 0 }),
@@ -64,6 +66,27 @@ describe('quotations', () => {
     expect(saved.Quotation[0].items[0].unitPrice).toBe(100);
   });
 
+  it.each([
+    [false, 100],
+    [true, 55],
+  ])('import with prices allowed=%s uses %s', async (allowed, price) => {
+    const { saved, manager } = database({
+      Product: { ...PRODUCT, sku: 'A' },
+      Quotation: { id: 'q1', status: 'DRAFT', items: [] },
+    });
+    const file: any = {
+      mimetype: 'text/csv',
+      originalname: 'items.csv',
+      buffer: Buffer.from('sku,quantity,unit_price\nA,2,55\n'),
+    };
+    const service = new QuotationsService(manager);
+    expect(await service.importItems('q1', file, 'u1', allowed)).toMatchObject({
+      added: 1,
+      failed: 0,
+    });
+    expect(saved.QuotationItem[0].unitPrice).toBe(price);
+  });
+
   it('keeps the saved price of each line on update', async () => {
     const quotation = {
       id: 'q1',
@@ -92,6 +115,54 @@ describe('quotations', () => {
       'u1',
     );
     expect(saved.Quotation[0].items[0].unitPrice).toBe(0);
+  });
+});
+
+describe('sales orders', () => {
+  const create = async (item: Record<string, unknown>) => {
+    const { saved, manager } = database({
+      Product: PRODUCT,
+      Customer: { id: 'c1', priceListId: 'pl', addresses: [] },
+    });
+    const priceLists: any = { getProductPrice: async () => 60 };
+    const service = new OrdersService(
+      manager,
+      {} as any,
+      priceLists,
+      {} as any,
+      {} as any,
+    );
+    jest.spyOn(service, 'findById').mockResolvedValue({} as any);
+    await service.create({ customerId: 'c1', items: [item] } as any, 'u1');
+    return {
+      total: saved.SalesOrder[0].totalAmount,
+      line: saved.SalesOrderItem[0].lineTotal,
+    };
+  };
+
+  it('prices line and total alike when no price is sent', async () => {
+    expect(await create({ productId: 'p1', quantityOrdered: 2 })).toEqual({
+      total: 200,
+      line: 200,
+    });
+  });
+
+  it('still uses a price that was sent', async () => {
+    const item = { productId: 'p1', quantityOrdered: 2, unitPrice: 75 };
+    expect(await create(item)).toEqual({ total: 150, line: 150 });
+  });
+
+  it('prices an added line from the selling price', async () => {
+    const { saved, manager } = database({ Product: PRODUCT });
+    const service: any = Object.create(OrdersService.prototype);
+    service.tenantConnectionManager = manager;
+    service.getOrderRepository = async () => ({ save: async (o: any) => o });
+    service.findById = async () => ({ status: 'PENDING', items: [] });
+    await service.addItem('o1', { productId: 'p1', quantity: 3 });
+    expect(saved.SalesOrderItem[0]).toMatchObject({
+      unitPrice: 100,
+      lineTotal: 300,
+    });
   });
 });
 
@@ -187,16 +258,14 @@ describe('stock documents', () => {
     ]);
   });
 
-  it('leaves cost columns out of the exports unless asked for', async () => {
+  it('leaves price columns out of the exports unless asked for', async () => {
     const { manager, dataSource } = database();
     const service: any = Object.create(StockService.prototype);
     service.tenantConnectionManager = manager;
     dataSource.query.mockResolvedValue([
       { SKU: 'A', 'Unit Cost': 4, 'Unit Sell Price': 9, 'Total Value': 8 },
     ]);
-    expect(await service.exportStockData({})).toEqual([
-      { SKU: 'A', 'Unit Sell Price': 9 },
-    ]);
+    expect(await service.exportStockData({})).toEqual([{ SKU: 'A' }]);
     expect(
       Object.keys((await service.exportStockData({}, true))[0]),
     ).toHaveLength(4);

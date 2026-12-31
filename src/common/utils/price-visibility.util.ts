@@ -1,17 +1,21 @@
 import { StreamableFile } from '@nestjs/common';
 
 /**
- * Fields that carry a cost or unit price, or give one away.
+ * Fields that carry a cost, unit or selling price, or give one away.
  *
  * Line totals and value impacts are here because dividing them by the
  * quantity on the same row returns the unit price.
  *
  * Compared without case or underscores, so `unitPrice`, `unit_price` and a
- * raw SQL alias all match. Selling price, MRP and document totals are
- * deliberately absent: everyone may see those.
+ * raw SQL alias all match. Document totals are deliberately absent: everyone
+ * may see those.
  */
 const PRICE_FIELDS: readonly string[] = [
   'costPrice',
+  'sellingPrice',
+  'mrp',
+  'minimumPrice',
+  'wholesalePrice',
   'unitPrice',
   'originalPrice',
   'unitCost',
@@ -20,6 +24,9 @@ const PRICE_FIELDS: readonly string[] = [
   'lastPurchasePrice',
   'resolvedUnitPrice',
   'variantCostPrice',
+  'variantSellingPrice',
+  'variantMrp',
+  'unitSellPrice',
   'lineTotal',
   'lineValue',
   'valueImpact',

@@ -7,25 +7,35 @@ import {
 } from './price-visibility.util';
 
 describe('price visibility util', () => {
-  it.each(['costPrice', 'cost_price', 'Unit Cost', 'unitPrice', 'line_total'])(
-    'treats %s as a price',
-    (key) => expect(isPriceField(key)).toBe(true),
+  it.each([
+    'costPrice',
+    'cost_price',
+    'Unit Cost',
+    'unitPrice',
+    'line_total',
+    'sellingPrice',
+    'mrp',
+    'minimum_price',
+    'wholesalePrice',
+    'variant_selling_price',
+    'variant_mrp',
+    'Unit Sell Price',
+  ])('treats %s as a price', (key) => expect(isPriceField(key)).toBe(true));
+
+  it.each(['totalAmount', 'costCenterId', 'priceListId'])(
+    'leaves %s alone',
+    (key) => expect(isPriceField(key)).toBe(false),
   );
 
   it.each([
-    'sellingPrice',
-    'mrp',
-    'totalAmount',
-    'costCenterId',
-    'priceListId',
-  ])('leaves %s alone', (key) => expect(isPriceField(key)).toBe(false));
+    'costPrice',
+    'product.costPrice',
+    'product.sellingPrice:ASC',
+    'unitPrice:DESC',
+    ['unit_price'],
+  ])('spots sorting by %s', (sort) => expect(sortsByPrice(sort)).toBe(true));
 
-  it.each(['costPrice', 'product.costPrice', 'unitPrice:DESC', ['unit_price']])(
-    'spots sorting by %s',
-    (sort) => expect(sortsByPrice(sort)).toBe(true),
-  );
-
-  it.each([undefined, '', 'createdAt', 'product.sellingPrice:ASC'])(
+  it.each([undefined, '', 'createdAt', 'product.productName:ASC'])(
     'allows sorting by %s',
     (sort) => expect(sortsByPrice(sort)).toBe(false),
   );
@@ -40,7 +50,7 @@ describe('price visibility util', () => {
 
     expect(withoutPrices(source)).toEqual({
       totalAmount: 10,
-      items: [{ quantity: 2, product: { sku: 'A', sellingPrice: 9 } }],
+      items: [{ quantity: 2, product: { sku: 'A' } }],
     });
     expect(source.items[0].unitPrice).toBe(5);
   });

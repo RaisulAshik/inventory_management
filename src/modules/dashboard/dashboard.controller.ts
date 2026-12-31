@@ -8,6 +8,7 @@ import {
 } from '@nestjs/swagger';
 import { DashboardService, DashboardViewer } from './dashboard.service';
 import { Permissions } from '@common/decorators/permissions.decorator';
+import { PriceVisibility } from '@common/decorators/price-visibility.decorator';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
 import { JwtPayload } from '@common/interfaces';
 
@@ -83,8 +84,10 @@ export class DashboardController {
     return this.dashboardService.getSalesTrend(period, days);
   }
 
-  // Ranked by revenue, so this is a sales figure rather than a catalogue one.
+  // Revenue is a sales figure, hence orders.read. Divided by the quantity sold
+  // next to it, it gives the selling price, so only an admin gets it.
   @Get('top-products')
+  @PriceVisibility({ extraFields: ['revenue'] })
   @Permissions('dashboard.view', 'orders.read')
   @ApiOperation({ summary: 'Get top selling products' })
   @ApiQuery({ name: 'limit', type: 'number', required: false })

@@ -169,7 +169,7 @@ describe('QuotationsService – importItems() & downloadItemsTemplate()', () => 
       const file = makeFile(csv);
       itemRepo.find.mockResolvedValue([{ lineTotal: 6000, taxAmount: 0 }]);
 
-      const result = await service.importItems(QUOTATION_ID, file, USER_ID);
+      const result = await service.importItems(QUOTATION_ID, file, USER_ID, true);
 
       expect(result.added).toBe(1);
       expect(result.failed).toBe(0);
@@ -230,7 +230,7 @@ describe('QuotationsService – importItems() & downloadItemsTemplate()', () => 
       const file = makeFile(buffer, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'items.xlsx');
       itemRepo.find.mockResolvedValue([{ lineTotal: 2200, taxAmount: 396 }]);
 
-      const result = await service.importItems(QUOTATION_ID, file, USER_ID);
+      const result = await service.importItems(QUOTATION_ID, file, USER_ID, true);
 
       expect(result.added).toBe(1);
       expect(itemRepo.save).toHaveBeenCalledWith(
@@ -612,7 +612,7 @@ describe('QuotationsService – importItems() & downloadItemsTemplate()', () => 
     });
 
     it('returns a parseable XLSX with the correct column headers', async () => {
-      const buf = await service.downloadItemsTemplate();
+      const buf = await service.downloadItemsTemplate(true);
       const wb = new ExcelJS.Workbook();
       const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
       await wb.xlsx.load(ab as ArrayBuffer);

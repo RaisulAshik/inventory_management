@@ -13,6 +13,7 @@ import {
 } from '@common/interfaces';
 import { paginate } from '@common/utils/pagination.util';
 import { getNextSequence } from '@common/utils/sequence.util';
+import { withSellingPrices } from '@common/utils/product-cost.util';
 import {
   SalesOrderStatus,
   StockMovementType,
@@ -131,9 +132,13 @@ export class OrdersService {
     // Generate order number
     const orderNumber = await getNextSequence(dataSource, 'SO');
 
+    // Users who may not see prices send none. Settle each one here, once, so
+    // that the lines and the totals below cannot come out different.
+    const items = await withSellingPrices(createOrderDto.items, dataSource);
+
     // Calculate totals
     const calculatedTotals = await this.calculateOrderTotals(
-      createOrderDto.items,
+      items,
       createOrderDto.discountPercentage,
       createOrderDto.discountAmount,
       customer.priceListId,
@@ -214,7 +219,7 @@ export class OrdersService {
     // Create order items
     await this.createOrderItems(
       savedOrder.id,
-      createOrderDto.items,
+      items,
       dataSource,
     );
 

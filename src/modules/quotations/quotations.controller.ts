@@ -32,7 +32,7 @@ import { Response } from 'express';
 import { QuotationsService } from './quotations.service';
 import { Permissions } from '@common/decorators/permissions.decorator';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
-import { PriceVisibility } from '@common/decorators/price-visibility.decorator';
+import { canViewPrices } from '@common/utils/authorization.util';
 import { ApiPaginatedResponse } from '@common/decorators/api-paginated-response.decorator';
 import { JwtPayload } from '@common/interfaces';
 import { CreateQuotationDto } from './dto/create-quotation.dto';
@@ -45,8 +45,6 @@ import { QuotationFilterDto } from './dto/quotation-filter.dto';
 
 @ApiTags('Quotations')
 @ApiBearerAuth()
-// Priced from the selling price, which everyone may see, so it can be sent back.
-@PriceVisibility({ keepInput: true })
 @Controller('quotations')
 export class QuotationsController {
   constructor(private readonly quotationsService: QuotationsService) {}
@@ -134,8 +132,13 @@ export class QuotationsController {
   @Permissions('quotations.read')
   @ApiOperation({ summary: 'Download quotation items import template (XLSX)' })
   @ApiResponse({ status: 200, description: 'XLSX template file' })
-  async downloadItemsTemplate(@Res() res: Response): Promise<void> {
-    const buffer = await this.quotationsService.downloadItemsTemplate();
+  async downloadItemsTemplate(
+    @Res() res: Response,
+    @CurrentUser() currentUser: JwtPayload,
+  ): Promise<void> {
+    const buffer = await this.quotationsService.downloadItemsTemplate(
+      canViewPrices(currentUser),
+    );
     res.set({
       'Content-Type':
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -168,7 +171,12 @@ export class QuotationsController {
     @CurrentUser() currentUser: JwtPayload,
   ) {
     if (!file) throw new BadRequestException('No file uploaded');
-    return this.quotationsService.importItems(id, file, currentUser.sub);
+    return this.quotationsService.importItems(
+      id,
+      file,
+      currentUser.sub,
+      canViewPrices(currentUser),
+    );
   }
 
   // ────────────── WORKFLOW: SEND ──────────────

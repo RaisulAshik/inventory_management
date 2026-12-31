@@ -26,6 +26,7 @@ import { CreateQuotationDto } from './dto/create-quotation.dto';
 import { QuotationFilterDto } from './dto/quotation-filter.dto';
 import { UpdateQuotationDto } from './dto/update-quotation.dto';
 import { SalesOrderStatus } from '@/common/enums';
+import { dropPrices } from '@common/utils/price-visibility.util';
 
 @Injectable()
 export class QuotationsService {
@@ -515,6 +516,7 @@ export class QuotationsService {
     quotationId: string,
     file: Express.Multer.File,
     userId: string,
+    includePrices = false,
   ): Promise<{
     added: number;
     failed: number;
@@ -539,6 +541,9 @@ export class QuotationsService {
     if (rawRows.length === 0) {
       return { added: 0, failed: 0, errors: [] };
     }
+
+    // As on the form: only someone who may see prices can set one.
+    if (!includePrices) dropPrices(rawRows);
 
     const productRepo = await this.getRepo<Product>(Product);
     const quotationItemRepo = await this.getQuotationItemRepository();
@@ -662,7 +667,7 @@ export class QuotationsService {
     };
   }
 
-  async downloadItemsTemplate(): Promise<Buffer> {
+  async downloadItemsTemplate(includePrices = false): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Quotation Items');
 
@@ -698,6 +703,10 @@ export class QuotationsService {
       'Sample item 2 (10% discount)',
     ]);
     sheet.addRow(['PRD-003', 2, 300, '', '', '']);
+
+    if (!includePrices) {
+      sheet.spliceColumns(headers.indexOf('unit_price') + 1, 1);
+    }
 
     const ab = await workbook.xlsx.writeBuffer();
     return Buffer.from(ab as ArrayBuffer);

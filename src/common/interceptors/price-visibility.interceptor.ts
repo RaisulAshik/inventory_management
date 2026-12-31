@@ -21,7 +21,7 @@ import {
 } from '@common/utils/price-visibility.util';
 
 /**
- * Keeps cost and unit prices away from everyone but the admin.
+ * Keeps cost, unit and selling prices away from everyone but the admin.
  *
  * Responses lose their price fields. Requests lose them too: a caller who
  * cannot see a price can only send back a blank or a stale one, so the
@@ -48,6 +48,14 @@ export class PriceVisibilityInterceptor implements NestInterceptor {
     const { sortBy, sortField } = request.query ?? {};
     if (sortsByPrice(sortBy, extra) || sortsByPrice(sortField, extra)) {
       throw new ForbiddenException('Only an admin can sort by price');
+    }
+
+    // Narrowing a price range until a product drops out reveals its price.
+    if (
+      request.query?.minPrice !== undefined ||
+      request.query?.maxPrice !== undefined
+    ) {
+      throw new ForbiddenException('Only an admin can filter by price');
     }
 
     if (!options.keepInput) dropPrices(request.body, extra);

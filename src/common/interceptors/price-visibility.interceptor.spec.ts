@@ -33,8 +33,8 @@ class ReturnsController {
 }
 
 @PriceVisibility({ keepInput: true })
-@Controller('orders')
-class OrdersController {
+@Controller('credit-notes')
+class CreditNotesController {
   @Post()
   create(@Body() body: any) {
     return { priceReceived: body.unitPrice ?? null, unitPrice: 5 };
@@ -72,7 +72,7 @@ describe('PriceVisibilityInterceptor over HTTP', () => {
     const module = await Test.createTestingModule({
       controllers: [
         ReturnsController,
-        OrdersController,
+        CreditNotesController,
         PriceListsController,
         SubscriptionsController,
       ],
@@ -132,8 +132,15 @@ describe('PriceVisibilityInterceptor over HTTP', () => {
       await http().get('/returns?sortBy=returnDate').expect(200);
     });
 
+    it('refuses to filter by price', async () => {
+      await http().get('/returns?minPrice=5').expect(403);
+      await http().get('/returns?maxPrice=0').expect(403);
+    });
+
     it('keeps submitted prices only where the route asks for them', async () => {
-      const { body } = await http().post('/orders').send({ unitPrice: 7 });
+      const { body } = await http()
+        .post('/credit-notes')
+        .send({ unitPrice: 7 });
       expect(body.data).toEqual({ priceReceived: 7 });
     });
 
@@ -155,7 +162,9 @@ describe('PriceVisibilityInterceptor over HTTP', () => {
 
   it('changes nothing for an admin', async () => {
     user = { isAdmin: true };
-    const list = await http().get('/returns?sortBy=unitPrice').expect(200);
+    const list = await http()
+      .get('/returns?sortBy=unitPrice&minPrice=1')
+      .expect(200);
     expect(list.body.data.data[0].unitPrice).toBe(5);
     const made = await http().post('/returns').send(newReturn).expect(201);
     expect(made.body.data.priceReceived).toBe(7);
