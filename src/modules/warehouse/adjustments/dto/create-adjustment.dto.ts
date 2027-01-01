@@ -7,6 +7,7 @@ import {
   IsDate,
   IsUUID,
   IsArray,
+  MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -33,6 +34,12 @@ export class CreateAdjustmentDto {
   @IsString()
   @IsNotEmpty()
   reason: string;
+
+  @ApiPropertyOptional({ example: 'CC-2024-01' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  referenceNumber?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

@@ -68,6 +68,9 @@ export class AdjustmentResponseDto {
   @ApiProperty()
   reason: string;
 
+  @ApiPropertyOptional()
+  referenceNumber?: string;
+
   @ApiProperty()
   totalValueImpact: number;
 
@@ -98,6 +101,7 @@ export class AdjustmentResponseDto {
     this.adjustmentDate = adjustment.adjustmentDate;
     this.status = adjustment.status;
     this.reason = adjustment.reason;
+    this.referenceNumber = adjustment.referenceNumber;
     this.totalValueImpact = Number(adjustment.totalValueImpact) || 0;
     this.notes = adjustment.notes;
     this.approvedBy = adjustment.approvedBy;
