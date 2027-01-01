@@ -18,6 +18,7 @@ import { SalesOrder } from '@entities/tenant/eCommerce/sales-order.entity';
 import { SalesOrderItem } from '@entities/tenant/eCommerce/sales-order-item.entity';
 import { PaginatedResult } from '@common/interfaces';
 import { paginate } from '@common/utils/pagination.util';
+import { lockInStatus } from '@common/utils/lock.util';
 import { getNextSequence } from '@common/utils/sequence.util';
 import { StockMovementType } from '@common/enums';
 import { InventoryStock, StockMovement } from '@entities/tenant';
@@ -395,6 +396,14 @@ export class ReturnsService {
       const stockRepo = manager.getRepository(InventoryStock);
       const movementRepo = manager.getRepository(StockMovement);
       const orderItemRepo = manager.getRepository(SalesOrderItem);
+
+      await lockInStatus(
+        manager,
+        SalesReturn,
+        id,
+        [SalesReturnStatus.APPROVED],
+        'Only approved returns can be received',
+      );
 
       for (const item of salesReturn.items) {
         const qtyReceived = Number(item.quantityReturned) || 0;

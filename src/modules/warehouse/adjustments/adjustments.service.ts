@@ -15,8 +15,10 @@ import { v4 as uuidv4 } from 'uuid';
 import { TenantConnectionManager } from '@database/tenant-connection.manager';
 import { PaginatedResult } from '@common/interfaces';
 import { paginate } from '@common/utils/pagination.util';
+import { lockInStatus } from '@common/utils/lock.util';
 import { getNextSequence } from '@common/utils/sequence.util';
 import { withProductCosts } from '@common/utils/product-cost.util';
+import { sumQuantity } from '@common/utils/quantity.util';
 import { StockMovementType } from '@common/enums';
 import {
   StockAdjustment,
@@ -70,7 +72,7 @@ export class AdjustmentsService {
     // Create items
     if (createAdjustmentDto.items && createAdjustmentDto.items.length > 0) {
       await this.createItems(
-        savedAdjustment.id,
+        savedAdjustment,
         createAdjustmentDto.items,
         dataSource,
       );
@@ -83,21 +85,50 @@ export class AdjustmentsService {
    * Create adjustment items
    */
   private async createItems(
-    adjustmentId: string,
+    adjustment: StockAdjustment,
     items: any[],
     dataSource: DataSource,
   ): Promise<void> {
     const itemRepo = dataSource.getRepository(StockAdjustmentItem);
 
     for (const itemDto of await withProductCosts(items, dataSource)) {
-      const item = itemRepo.create({
-        id: uuidv4(),
-        stockAdjustmentId: adjustmentId,
-        ...itemDto,
-      });
-
-      await itemRepo.save(item);
+      await itemRepo.save(
+        await this.buildItem(adjustment, itemDto, dataSource),
+      );
     }
+  }
+
+  /**
+   * Build an adjustment line: the difference between what was counted and what
+   * the system holds right now. `itemDto` must already carry its cost.
+   */
+  private async buildItem(
+    adjustment: StockAdjustment,
+    itemDto: any,
+    dataSource: DataSource,
+  ): Promise<StockAdjustmentItem> {
+    const stock = await dataSource.getRepository(InventoryStock).findOne({
+      where: {
+        productId: itemDto.productId,
+        warehouseId: adjustment.warehouseId,
+        variantId: itemDto.variantId || IsNull(),
+      },
+    });
+
+    const systemQuantity = sumQuantity(stock?.quantityOnHand);
+    const adjustmentQuantity = sumQuantity(
+      itemDto.physicalQuantity,
+      -systemQuantity,
+    );
+
+    return dataSource.getRepository(StockAdjustmentItem).create({
+      id: uuidv4(),
+      stockAdjustmentId: adjustment.id,
+      ...itemDto,
+      systemQuantity,
+      adjustmentQuantity,
+      valueImpact: adjustmentQuantity * (itemDto.unitCost || 0),
+    } as DeepPartial<StockAdjustmentItem>);
   }
 
   /**
@@ -272,6 +303,14 @@ export class AdjustmentsService {
       const stockRepo = manager.getRepository(InventoryStock);
       const movementRepo = manager.getRepository(StockMovement);
 
+      await lockInStatus(
+        manager,
+        StockAdjustment,
+        id,
+        [AdjustmentStatus.PENDING_APPROVAL],
+        'Only pending adjustments can be approved',
+      );
+
       for (const item of adjustment.items) {
         // Build where clause
         const whereClause: FindOptionsWhere<InventoryStock> = {
@@ -305,7 +344,17 @@ export class AdjustmentsService {
         }
 
         // Apply adjustment
-        stock.quantityOnHand += Number(item.adjustmentQuantity);
+        const newQuantity = sumQuantity(
+          stock.quantityOnHand,
+          item.adjustmentQuantity,
+        );
+        // Stock sold since the count would otherwise be taken off twice.
+        if (newQuantity < 0 && Number(item.adjustmentQuantity) < 0) {
+          throw new BadRequestException(
+            `Cannot reduce ${item.product?.productName ?? item.productId} by ${Math.abs(Number(item.adjustmentQuantity))}: only ${Number(stock.quantityOnHand)} in stock. Count it again.`,
+          );
+        }
+        stock.quantityOnHand = newQuantity;
         await stockRepo.save(stock);
 
         // Determine movement type
@@ -416,32 +465,8 @@ export class AdjustmentsService {
     const dataSource = await this.tenantConnectionManager.getDataSource();
     const itemRepo = dataSource.getRepository(StockAdjustmentItem);
 
-    // Get current stock quantity
-    const stockRepo = dataSource.getRepository(InventoryStock);
-    const stock = await stockRepo.findOne({
-      where: {
-        productId: itemDto.productId,
-        warehouseId: adjustment.warehouseId,
-        variantId: itemDto.variantId || null,
-      },
-    });
-
-    const systemQuantity = stock ? Number(stock.quantityOnHand) : 0;
-    const adjustmentQuantity = itemDto.physicalQuantity - systemQuantity;
-    const [{ unitCost }] = await withProductCosts([itemDto], dataSource);
-    const valueImpact = adjustmentQuantity * (unitCost || 0);
-
-    const item = itemRepo.create({
-      id: uuidv4(),
-      stockAdjustmentId: adjustmentId,
-      ...itemDto,
-      unitCost,
-      systemQuantity,
-      adjustmentQuantity,
-      valueImpact,
-    } as DeepPartial<StockAdjustmentItem>);
-
-    return itemRepo.save(item);
+    const [line] = await withProductCosts([itemDto], dataSource);
+    return itemRepo.save(await this.buildItem(adjustment, line, dataSource));
   }
 
   /**

@@ -279,9 +279,11 @@ export class StockService {
         whereClause.variantId = IsNull();
       }
 
-      // Get or create stock record
+      // Get or create stock record. Locked, or two receipts approved together
+      // both start from the same figure and one of them is lost.
       let stock = await stockRepo.findOne({
         where: whereClause,
+        lock: { mode: 'pessimistic_write' },
       });
 
       if (!stock) {

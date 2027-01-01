@@ -12,6 +12,7 @@ import {
   //PriceCalculationResult,
 } from '@common/interfaces';
 import { paginate } from '@common/utils/pagination.util';
+import { lockInStatus } from '@common/utils/lock.util';
 import { getNextSequence } from '@common/utils/sequence.util';
 import { withSellingPrices } from '@common/utils/product-cost.util';
 import {
@@ -873,6 +874,14 @@ export class OrdersService {
     await dataSource.transaction(async (manager) => {
       const stockRepo = manager.getRepository(InventoryStock);
       const movementRepo = manager.getRepository(StockMovement);
+
+      await lockInStatus(
+        manager,
+        SalesOrder,
+        id,
+        [SalesOrderStatus.PROCESSING, SalesOrderStatus.READY_TO_SHIP],
+        'Order is not ready to be shipped',
+      );
 
       // Deduct stock and record movements
       for (const item of order.items) {

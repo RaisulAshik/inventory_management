@@ -8,6 +8,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { TenantConnectionManager } from '@database/tenant-connection.manager';
 import { PaginatedResult } from '@common/interfaces';
 import { paginate } from '@common/utils/pagination.util';
+import { lockInStatus } from '@common/utils/lock.util';
 import { getNextSequence } from '@common/utils/sequence.util';
 import { StockMovementType, DueStatus } from '@common/enums';
 import {
@@ -526,6 +527,14 @@ export class PurchaseReturnsService {
     await dataSource.transaction(async (manager) => {
       const stockRepo = manager.getRepository(InventoryStock);
       const movementRepo = manager.getRepository(StockMovement);
+
+      await lockInStatus(
+        manager,
+        PurchaseReturn,
+        id,
+        [PurchaseReturnStatus.APPROVED],
+        'Only approved returns can be shipped',
+      );
 
       for (const item of purchaseReturn.items) {
         // Reduce stock

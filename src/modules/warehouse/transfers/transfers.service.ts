@@ -15,8 +15,10 @@ import { v4 as uuidv4 } from 'uuid';
 import { TenantConnectionManager } from '@database/tenant-connection.manager';
 import { PaginatedResult } from '@common/interfaces';
 import { paginate } from '@common/utils/pagination.util';
+import { lockInStatus } from '@common/utils/lock.util';
 import { getNextSequence } from '@common/utils/sequence.util';
 import { withProductCosts } from '@common/utils/product-cost.util';
+import { sumQuantity } from '@common/utils/quantity.util';
 import { StockMovementType } from '@common/enums';
 import {
   WarehouseTransfer,
@@ -367,6 +369,14 @@ export class TransfersService {
       const movementRepo = manager.getRepository(StockMovement);
       const itemRepo = manager.getRepository(WarehouseTransferItem);
 
+      await lockInStatus(
+        manager,
+        WarehouseTransfer,
+        id,
+        [TransferStatus.APPROVED],
+        'Only approved transfers can be shipped',
+      );
+
       // Process each item
       for (const item of transfer.items) {
         // Build where clause for source stock
@@ -387,11 +397,27 @@ export class TransfersService {
           lock: { mode: 'pessimistic_write' },
         });
 
-        if (sourceStock) {
-          sourceStock.quantityOnHand -= item.quantityRequested;
-          sourceStock.quantityOutgoing -= item.quantityRequested;
-          await stockRepo.save(sourceStock);
+        // Approval checked this, but the units may have gone since.
+        const available = sumQuantity(
+          sourceStock?.quantityOnHand,
+          -Number(sourceStock?.quantityReserved ?? 0),
+        );
+        if (!sourceStock || available < Number(item.quantityRequested)) {
+          throw new BadRequestException(
+            `Insufficient stock for product ${item.product?.productName}. Available: ${available}, Requested: ${Number(item.quantityRequested)}`,
+          );
         }
+
+        sourceStock.quantityOnHand = sumQuantity(
+          sourceStock.quantityOnHand,
+          -item.quantityRequested,
+        );
+        // Nothing adds to "outgoing" on approval, so never go below zero.
+        sourceStock.quantityOutgoing = Math.max(
+          0,
+          sumQuantity(sourceStock.quantityOutgoing, -item.quantityRequested),
+        );
+        await stockRepo.save(sourceStock);
 
         // Record movement out
         const movementOut = movementRepo.create({
@@ -456,7 +482,13 @@ export class TransfersService {
       const movementRepo = manager.getRepository(StockMovement);
       const itemRepo = manager.getRepository(WarehouseTransferItem);
 
-      let allFullyReceived = true;
+      await lockInStatus(
+        manager,
+        WarehouseTransfer,
+        id,
+        [TransferStatus.IN_TRANSIT],
+        'Only in-transit transfers can be received',
+      );
 
       for (const receivedItem of receivedItems) {
         const item = transfer.items.find(
@@ -466,7 +498,22 @@ export class TransfersService {
 
         const quantityReceived = receivedItem.quantityReceived;
         const quantityDamaged = receivedItem.quantityDamaged || 0;
-        const netReceived = quantityReceived - quantityDamaged;
+        const netReceived = sumQuantity(quantityReceived, -quantityDamaged);
+        const totalReceived = sumQuantity(
+          item.quantityReceived,
+          quantityReceived,
+        );
+
+        if (totalReceived > Number(item.quantityShipped)) {
+          throw new BadRequestException(
+            `Cannot receive ${totalReceived} of ${item.product?.productName}: only ${Number(item.quantityShipped)} shipped`,
+          );
+        }
+        if (netReceived < 0) {
+          throw new BadRequestException(
+            'Damaged quantity cannot be more than the quantity received',
+          );
+        }
 
         // Build where clause
         const whereClause: FindOptionsWhere<InventoryStock> = {
@@ -499,8 +546,15 @@ export class TransfersService {
           } as DeepPartial<InventoryStock>);
         }
 
-        destStock.quantityOnHand += netReceived;
-        destStock.quantityIncoming -= item.quantityShipped;
+        destStock.quantityOnHand = sumQuantity(
+          destStock.quantityOnHand,
+          netReceived,
+        );
+        // Nothing adds to "incoming" on shipping, so never go below zero.
+        destStock.quantityIncoming = Math.max(
+          0,
+          sumQuantity(destStock.quantityIncoming, -item.quantityShipped),
+        );
         await stockRepo.save(destStock);
 
         // Record movement in
@@ -523,14 +577,18 @@ export class TransfersService {
         await movementRepo.save(movementIn);
 
         // Update item
-        item.quantityReceived = (item.quantityReceived || 0) + quantityReceived;
-        item.quantityDamaged = (item.quantityDamaged || 0) + quantityDamaged;
+        item.quantityReceived = totalReceived;
+        item.quantityDamaged = sumQuantity(
+          item.quantityDamaged,
+          quantityDamaged,
+        );
         await itemRepo.save(item);
-
-        if (item.quantityReceived < item.quantityShipped) {
-          allFullyReceived = false;
-        }
       }
+
+      // Every line counts, including any the request left out.
+      const allFullyReceived = transfer.items.every(
+        (i) => Number(i.quantityReceived) >= Number(i.quantityShipped),
+      );
 
       // Update transfer status
       transfer.status = allFullyReceived
